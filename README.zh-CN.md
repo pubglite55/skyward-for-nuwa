@@ -1,16 +1,78 @@
 ![Skyward Recovery](assets/hero.jpg)
 
-# Skyward
+# Skyward for nuwa
 
 [English](README.md) | 简体中文
 
 Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
+> 这个仓库把 Skyward 带到**小米 13 Pro**（代号 `nuwa`），基于上游
+> [kirklin/skyward](https://github.com/kirklin/skyward) 0.5.2。移植与维护由
+> **[xiuxiu391](https://github.com/xiuxiu391)** 负责。其它机型都由上游发布；
+> 这里的版本由 `nuwa-v*` 的 tag 构建，只包含这一台手机的镜像。
+
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="首页">
-  <img src="assets/settings-dark.png" width="30%" alt="深色模式下的设置">
-  <img src="assets/time-zone.png" width="30%" alt="时区">
+  <img src="docs/images/nuwa-home.png" width="30%" alt="首页">
+  <img src="docs/images/nuwa-settings-security.png" width="30%" alt="设置页的安全部分">
 </p>
+
+这两张是这台手机自己的屏幕，从运行中的 recovery 里截下来的：重启之后 WLAN 不用人管就连上了，
+以及那个记住锁屏密码的开关。后面的功能图片是这个项目自己的示意图。
+
+## 这个移植多做了什么
+
+### 记住锁屏密码
+
+**设置 → 安全 → 记住锁屏密码。** 打开之后，打开用户自己文件用的那个锁屏密码会保存在
+`/metadata/skyward/credential`，属主是 root，权限 `0600`，先写成新文件再改名就位。
+下次开机时先拿它去试，页面什么都不问：data 分区打开，也不提示。手机已经不认的密码当场丢掉，
+页面重新要一次，并说明保存的那个没用了。默认关闭，关掉开关就会删掉保存的内容。
+
+### WLAN 自己起来，自己连上
+
+WLAN 页面上的两个开关。**自动连接**在开机时打开 WLAN 并连接上次用过的网络。**记住密码**保存
+连上过的网络的密码，连接时不用再调键盘；被热点拒绝的密码立刻删掉，而手动离开的网络会被记住，
+下次开机不会背着人又连上去。
+
+### 用内存顶替内部存储
+
+分区被恢复出厂设置清空、还没有被任何系统建过、或者就是打不开的时候，刷机包没有地方放。
+现在 recovery 会把手机内存的一部分挂到 `/sdcard`——可用内存的四分之三，不少于 8 GB，
+是上限而不是预先占用——并在其中建好 `Download` 和 `Pictures/Screenshots`。内部存储又能写了，
+于是无线传输、MTP 和文件管理都能把刷机包送进来，送进来就能刷。重启即清空，页面上也这么说。
+data 正常的手机不会看到它。
+
+### 这个移植自己的其它部分
+
+- **无线传输**：同一网段用浏览器打开 `http://手机地址:8080/`，列目录、下载、拖放上传。
+  下载页上的口令（8081）接收另一台手机输入的网址，`link.txt` 接收电脑留下的网址。
+- **密钥程序由手机自己的分区描述启动**：`/vendor`、`/odm`、`/system_ext` 和
+  `/system/etc/init/*.rc` 说密钥服务由哪些程序组成，recovery 按 init 的方式把它们启动起来；
+  配置里对同类程序的写法让位于手机。换个系统版本，或者刷了移植 ROM，也还是对得上。
+- **跨代密钥**：密钥是按哪个系统版本签发的，从已装系统自己的属性里读出来再照着写，
+  所以比 recovery 构建时更新的系统写出的 data 也能打开。
+- **触摸屏跟着屏幕一起唤醒**：先把面板置休眠、再用一帧黑画面唤醒，于是跟随着面板的那块触摸
+  在 recovery 服务重启之后仍然应答。
+- **被占用的分区直接摘下**，而不是让安装停下，日志会写 `came off the tree at once`。
+
+## 在这台手机上看到过的
+
+| | 状态 |
+| --- | --- |
+| 启动、界面、触摸、音量键、截图 | 已验证 |
+| 打开 data 分区（密钥由 Android 17 写出） | 已验证 |
+| 按分区自己的描述启动密钥程序 | 已验证（qseecomd / ssgtzd / keymint / hwservicemanager / gatekeeper / boot） |
+| adb、fastbootd、MTP | 已验证 |
+| 开机自动开 WLAN，用保存的密码连上，不调键盘 | 已验证：`joining 902-5G with the password kept`，随后 `the network on wlan0 reaches the internet` |
+| 记住锁屏密码 | 开关本身、以及它按 `0600` 写到 `/metadata/skyward/credential` 的内容已验证；解锁之后那一段没能在本机看到，因为这台手机的 userdata 挂不上（见下） |
+| 用内存顶替内部存储 | 已验证：`tmpfs 8.0G /sdcard`，以及 `adb push` 进 `Download/` |
+| 安装、备份与恢复、双系统、在线更新 | 沿用上游，尚未在这台手机上试过 |
+
+这台手机的 userdata 分区目前不是能挂载的文件系统——内核说 `F2FS-fs (dm-8): Magic Mismatch`，
+挂载说 `Structure needs cleaning`——所以锁屏密码背后的那些文件，recovery 做什么都读不出来。
+它周围的解密是好的：密钥服务起来了，硬件包裹的密钥取到了，分区也开了。因此「记住的密码被拿去试」
+这一段的验证，靠的是驱动页面的那些测试，而不是这台手机；要修这个分区时，手机上就有
+`/system/bin/fsck.f2fs`。
 
 ## 功能
 
@@ -88,49 +150,52 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 | 机型 | 代号 | 测试的系统版本 |
 | --- | --- | --- |
+| 小米 13 Pro | `nuwa` | OS4.0.29.0.XEOCNXM（Android 17）；镜像构建在原厂 OS3.0.312.0.WMBCNXM 的 recovery 上 |
 | 小米 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM（Android 17） |
 | 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
 | 小米 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM（Android 16） |
 
-### 🚧 施工中
-
-这些机型的镜像按照各自的原厂固件构建，还没有在真机上试过。屏幕、触摸、WLAN 和振动已经配置好。解密 data 分区所需的程序由 Skyward 在手机上从已安装系统的 init 脚本和服务描述中读出，每个机型的读取结果都用原厂固件核对过，这些程序在这些机型上的运行情况还没有验证。
-
-| 机型 | 代号 | 构建所用的系统版本 |
-| --- | --- | --- |
-| 🚧 小米 13 | `fuxi` | OS3.0.309.0.WMCCNXM（Android 16） |
-| 🚧 小米 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM（Android 16） |
-| 🚧 小米 14 | `houji` | OS4.0.2.0.XNCCNXM（Android 17） |
-| 🚧 小米 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM（Android 16） |
-| 🚧 小米 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM（Android 16） |
-| 🚧 小米 15 | `dada` | OS4.0.4.0.XOCCNXM（Android 17） |
-| 🚧 小米 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM（Android 16） |
-| 🚧 小米 17 | `pudding` | OS4.0.4.0.XPCCNXM（Android 17） |
-| 🚧 小米 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM（Android 17） |
-| 🚧 小米 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM（Android 17） |
-| 🚧 小米 17 Max | `byron` | OS3.0.310.0.WAFCNXM（Android 16） |
-| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM（Android 16） |
-| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM（Android 16） |
-| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM（Android 16） |
-| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM（Android 17） |
-| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM（Android 16） |
-| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM（Android 17） |
-| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM（Android 17） |
+其它机型由上游构建，列在[上游的 README](https://github.com/kirklin/skyward/blob/main/README.zh-CN.md#支持的机型) 里；
+上游还没有在真机上试过的那些，在[上游的 🚧 表格](https://github.com/kirklin/skyward/blob/main/README.zh-CN.md#-施工中)里。
 
 ## 安装 Skyward
 
-Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/kirklin/skyward/releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
+Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/pubglite55/skyward-for-nuwa/releases)
+下载 zip，文件名由机型和构建所用的原厂版本组成，例如 `skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM`。
+使用 `SHA256SUMS.txt` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入**两个**
+槽位的 recovery 分区：
 
 ```sh
-unzip skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.img
+unzip skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM.zip
+fastboot flash recovery_a skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM.img
+fastboot flash recovery_b skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM.img
 fastboot reboot recovery
 ```
 
+两个槽位都要刷，因为系统更新会切换槽位，而原厂更新会改写它启动时的那个 recovery 分区。
+
 之后连接 WLAN，就可以在“设置”的“Skyward 更新”页面更新到最新版本，也可以在 Skyward 自己的“安装”页面安装解压出来的新版镜像。打开 **自动重新刷入 Skyward** 之后，系统更新或者刷机包覆盖 recovery 分区的时候，Skyward 会重新刷回这些分区。
 
+刷 recovery 不影响系统，OTA 照常可用；刷回原厂镜像就回到原厂 recovery。
+
 Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recovery 的时候，任何人拿到手机和数据线都能访问其中的存储。
+
+## 出问题的时候
+
+**data 分区一直打不开。** 密钥是用一个代次更晚的版本签发的，而安全世界不给自己续这种密钥；日志里会写 `generation N`。recovery 会读已装系统的属性并照着写，所以出现这一条通常说明系统属性和分区里的数据对不上，比如刷了系统却没有清数据。
+
+**分区是空的，什么都打不开。** recovery 会用内存顶替内部存储；先装一个系统。系统启动之后会自己把 data 建起来。
+
+**格式化 data 只做到一半。** 这里是有意为之：清空分区、丢掉旧密钥、建好文件系统，密钥留给下次启动的系统去建，因为这台手机的安全世界不接受 recovery 代它生成密钥。刷一个系统进去，启动一次，data 就建好了。
+
+**它来要密码。** 用户自己的文件在锁屏密码后面，密码就是开机用的那个。分区本身不用密码也能开——除非打开了“记住锁屏密码”，并且保存的那个还有效。
+
+**系统更新之后 Skyward 没了。** 在“设置”里打开 **自动重新刷入 Skyward**，或者把镜像重新刷进两个槽位；原厂 OTA 会改写它启动时的那个 recovery 分区。
+
+**什么都启动不了，但手机没事。** 长按电源键和音量加进入 recovery，或者电源键和音量减进入 fastboot。super 里没有系统时，Skyward 仍然带着屏幕、按键、adb 和 fastbootd 启动——足够装一个系统。
+
+**刷机包因为分区被占用而停下。** 现在不会了：recovery 自己的密钥、触摸和 WLAN 程序占着的分区，会在写入之前从挂载树上摘下，日志写 `came off the tree at once`。
 
 ## 双系统的工作方式
 
@@ -169,21 +234,21 @@ RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 b
 打包工具从小米服务器上这个版本的完整更新包中取出原厂 recovery 分区，只读取这个分区所在的部分，并且按照设备配置文件核对 SHA-256：
 
 ```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
+target/release/skyward-pack stock --config devices/nuwa.toml --out target/stock/nuwa/recovery.img
 ```
 
 然后在它的基础上构建镜像：
 
 ```sh
 target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
+  --stock target/stock/nuwa/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
+  --config devices/nuwa.toml \
   --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+  --out target/skyward-nuwa.img
 ```
 
 测试和代码检查在电脑上运行；只在手机上运行的代码按照手机目标检查：
@@ -206,6 +271,17 @@ cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward
 cargo run --release -p skyward-preview -- target/preview --lang en
 ```
 
+### 发版
+
+在这个仓库的 `main` 上打一个 `nuwa-v…` 的 tag，就会单独构建 nuwa 的镜像并发布，见
+`.github/workflows/release-nuwa.yml`；构建出的版本就是 tag 里写的版本，于是 Skyward 自己的
+更新检查是拿同一个口径在比：
+
+```sh
+git tag nuwa-v2.1
+git push fork nuwa-v2.1
+```
+
 ### 翻译
 
 每种语言的文字是 `crates/skyward-ui/locales` 里的一个文件，以地区代码命名，例如 `tr.toml`、`pt-BR.toml`。`en.toml` 是参照文件，每条文字上方的注释说明它显示在哪里。构建时会读取全部文件，缺少某条文字，或者花括号里的名称和英文不一致，构建就会停止。
@@ -215,3 +291,6 @@ cargo run --release -p skyward-preview -- target/preview --lang en
 ## 许可证
 
 [GPL-3.0-or-later](LICENSE)
+
+Skyward 版权归 Kirk Lin 所有（2026）。移植到小米 13 Pro（`nuwa`）以及后续维护由
+[xiuxiu391](https://github.com/xiuxiu391) 完成（2026），同样以本许可证发布。

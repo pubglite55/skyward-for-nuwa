@@ -1,16 +1,97 @@
 ![Skyward Recovery](assets/hero.jpg)
 
-# Skyward
+# Skyward for nuwa
 
 English | [简体中文](README.zh-CN.md)
 
 Skyward is a recovery written in Rust, from scratch.
 
+> This repository carries Skyward to the **Xiaomi 13 Pro** (`nuwa`), on top of
+> upstream [kirklin/skyward](https://github.com/kirklin/skyward) 0.5.2. The port
+> and its upkeep are by **[xiuxiu391](https://github.com/xiuxiu391)**. Every other
+> phone is upstream's; a release here is made from a tag named `nuwa-v*` and holds
+> this phone's image alone.
+
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="Home">
-  <img src="assets/settings-dark.png" width="30%" alt="Settings in dark mode">
-  <img src="assets/time-zone.png" width="30%" alt="Time zone">
+  <img src="docs/images/nuwa-home.png" width="30%" alt="Home, on the phone">
+  <img src="docs/images/nuwa-settings-security.png" width="30%" alt="Settings, its security section">
 </p>
+
+These two are this phone's own screen, captured from the recovery as it ran on it:
+WLAN joined without being asked after a restart, and the switch that keeps the
+screen lock. The feature pictures further down are the project's own slides.
+
+## What this port adds
+
+### The screen lock is kept
+
+**Settings → 安全 → 记住锁屏密码.** With it on, the screen lock that opens the
+users' own files is kept at `/metadata/skyward/credential`, owned by root at mode
+`0600`, written as a new file and renamed into place. The next start tries it
+before the page asks for anything: the data partition opens, and nothing is asked.
+A lock the phone no longer accepts is thrown away at once and the page asks for it
+again, saying what was kept is of no use. It is off unless turned on, and turning
+it off deletes what was kept.
+
+### WLAN comes up and joins by itself
+
+Two switches on the WLAN page. **自动连接** turns the radio on at boot and joins
+the network the phone last used. **记住密码** keeps the password of a network it
+joined, so the join happens without the keyboard; one the access point refuses is
+deleted at once, and leaving a network by hand is remembered as such — it is not
+joined again behind the user's back at the next start.
+
+### Memory in place of internal storage
+
+A partition emptied by a factory reset, one no system has built yet, or one that
+will not open leaves nowhere to put a package. The recovery shows a piece of the
+phone's memory at `/sdcard` — three quarters of what is free, never less than
+8 GB, a ceiling rather than an asking — with `Download` and
+`Pictures/Screenshots` made in it. Internal storage is writable again, so the
+wireless transfer, MTP and the file manager can bring a package in, and it can be
+flashed. A restart empties it, and the page says so. A phone whose data is fine
+never sees it.
+
+### The rest of the port's own
+
+- **Wireless transfer**: a browser on the same network opens `http://<phone>:8080/`
+  to list, download and drop files onto the phone. A code on the download page
+  (8081) takes an address typed on another phone, and `link.txt` takes one a
+  computer left.
+- **The key programs come from the phone's own partitions**: `/vendor`, `/odm`,
+  `/system_ext` and `/system/etc/init/*.rc` say which programs the key service is
+  made of, and the recovery starts them as init would; what the configuration says
+  of the same kind gives way. Another system version, or a ported ROM, still lines
+  up.
+- **Keys across builds**: the build the keys are measured against is read from the
+  installed system's own properties and spoken for, so data written by a newer
+  system than the recovery was built under still opens.
+- **The touchscreen is woken with the panel**: the panel is put to sleep and woken
+  with a black frame, so the touch layer that follows it answers again after the
+  recovery service restarts.
+- **A partition in use is taken off the tree** instead of stopping an install, and
+  the log says `came off the tree at once`.
+
+## What has been seen on this phone
+
+| | State |
+| --- | --- |
+| Booting, the interface, touch, volume keys, screenshots | verified |
+| Opening the data partition, with keys made by Android 17 | verified |
+| Key programs started from the partitions' own descriptions | verified (qseecomd / ssgtzd / keymint / hwservicemanager / gatekeeper / boot) |
+| adb, fastbootd, MTP | verified |
+| WLAN on at boot, joining the network kept, without the keyboard | verified: `joining 902-5G with the password kept`, then `the network on wlan0 reaches the internet` |
+| The screen lock kept | the switch, and what it writes at `/metadata/skyward/credential` at mode `0600`, verified; what follows the unlock was not seen on this phone, as its userdata does not mount (see below) |
+| Memory in place of internal storage | verified: `tmpfs 8.0G /sdcard`, and `adb push` into `Download/` |
+| Installing, backup and restore, dual boot, online updates | inherited from upstream, not exercised on this phone |
+
+This phone's userdata partition is not a filesystem that mounts at the moment —
+`F2FS-fs (dm-8): Magic Mismatch` from the kernel, `Structure needs cleaning` from
+the mount — so the files behind a screen lock cannot be read on it whatever the
+recovery does. The decryption around it is fine: the key service starts, the
+hardware-wrapped key is taken, and the partition opens. What follows a kept screen
+lock is therefore covered by the tests that drive the page, not by this phone;
+`/system/bin/fsck.f2fs` is on the phone for when the partition is to be repaired.
 
 ## Features
 
@@ -103,62 +184,79 @@ merged, super and the logical partitions in it are not flashed.
 
 | Device | Codename | Tested system version |
 | --- | --- | --- |
+| Xiaomi 13 Pro | `nuwa` | OS4.0.29.0.XEOCNXM (Android 17); the image is built on the stock recovery of OS3.0.312.0.WMBCNXM |
 | Xiaomi 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM (Android 17) |
 | Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
 | Xiaomi 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM (Android 16) |
 
-### 🚧 Under construction
-
-These images are built from each phone's stock firmware and have not been tried
-on the phone. They set up the screen, touch, Wi-Fi and vibration. The programs that
-decrypting the data partition takes are read on the phone from the installed
-system's own init scripts and service descriptions; what is read has been checked
-against each model's stock firmware, and how those programs run on these models has
-not been verified.
-
-| Device | Codename | Built on |
-| --- | --- | --- |
-| 🚧 Xiaomi 13 | `fuxi` | OS3.0.309.0.WMCCNXM (Android 16) |
-| 🚧 Xiaomi 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM (Android 16) |
-| 🚧 Xiaomi 14 | `houji` | OS4.0.2.0.XNCCNXM (Android 17) |
-| 🚧 Xiaomi 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM (Android 16) |
-| 🚧 Xiaomi 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM (Android 16) |
-| 🚧 Xiaomi 15 | `dada` | OS4.0.4.0.XOCCNXM (Android 17) |
-| 🚧 Xiaomi 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM (Android 16) |
-| 🚧 Xiaomi 17 | `pudding` | OS4.0.4.0.XPCCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM (Android 17) |
-| 🚧 Xiaomi 17 Max | `byron` | OS3.0.310.0.WAFCNXM (Android 16) |
-| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM (Android 16) |
-| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM (Android 16) |
-| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM (Android 16) |
-| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM (Android 17) |
-| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM (Android 16) |
-| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM (Android 17) |
-| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
+The other phones are built by upstream and are listed in
+[its README](https://github.com/kirklin/skyward#supported-devices). The images for
+those that upstream has not tried on the phone are in
+[upstream's 🚧 table](https://github.com/kirklin/skyward#-under-construction).
 
 ## Installing Skyward
 
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
-phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
-`SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
-the slot the phone runs from, with the phone in fastboot mode:
+Skyward needs an unlocked bootloader. Download the zip from
+[Releases](https://github.com/pubglite55/skyward-for-nuwa/releases) — each is
+named after the phone and the stock build the recovery is made on, such as
+`skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM` — check it against `SHA256SUMS.txt`,
+unzip it, and flash the image inside to the recovery partition of **both** slots,
+with the phone in fastboot mode:
 
 ```sh
-unzip skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.img
+unzip skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM.zip
+fastboot flash recovery_a skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM.img
+fastboot flash recovery_b skyward-nuwa-v2.1-OS3.0.312.0.WMBCNXM.img
 fastboot reboot recovery
 ```
+
+Both slots, because a system update switches slots and a stock one rewrites the
+recovery partition it starts from.
 
 Afterwards Skyward updates itself over Wi-Fi from its newest release, on the
 Skyward update page in Settings; a newer image, unzipped, also installs from its own
 Install page. With **Flash Skyward again** on, a system update or zip that writes
 over the recovery partitions gets Skyward back in them.
 
+Nothing of the system is touched by flashing recovery, and OTA updates go on
+working; flashing the stock recovery back is all it takes to return to it.
+
 adb in Skyward is a root shell that needs no authorization on the phone: anyone
 with the phone and a cable can reach its storage while it is in recovery.
+
+## When something goes wrong
+
+**The data partition stays closed.** The key was made by a build of a later
+generation than the secure world will renew; the log says `generation N`. The
+recovery reads the build the installed system reports and speaks for it, so this
+is a sign the system's own properties do not match the data in the partition — as
+after flashing a system without wiping data.
+
+**The partition is empty and nothing opens.** The recovery shows memory as
+internal storage; install a system first. Once it starts, the system builds data
+itself.
+
+**Formatting data stops half-way.** That is by design here: it empties the
+partition, throws the old key away and makes the filesystem, and leaves the key to
+the system that starts next, because this phone's secure world does not survive
+being asked for one from the recovery. Flash a system, start it, and data is built.
+
+**It asks for a password.** The users' own files are behind their screen lock; the
+password is the one the phone boots with. The partition itself opens without it,
+unless 记住锁屏密码 is on and what was kept is still good.
+
+**Skyward is gone after a system update.** Turn on **Flash Skyward again** in
+Settings, or flash the image again to both slots; a stock OTA rewrites the
+recovery partition it starts from.
+
+**Nothing boots, but the phone is fine.** Hold power and volume up for recovery,
+or power and volume down for fastboot. With no system in super, Skyward still
+starts with its screen, keys, adb and fastbootd — enough to install one.
+
+**A package stops because a partition is in use.** It no longer does: the
+partitions the recovery's own key, touch and WLAN programs hold are taken off the
+tree before the write, and the log says `came off the tree at once`.
 
 ## How dual boot works
 
@@ -236,21 +334,21 @@ package on Xiaomi's server, reading only the part of the package the partition i
 in, and checks its SHA-256 against the device file:
 
 ```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
+target/release/skyward-pack stock --config devices/nuwa.toml --out target/stock/nuwa/recovery.img
 ```
 
 Then it builds the image on top of it:
 
 ```sh
 target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
+  --stock target/stock/nuwa/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
+  --config devices/nuwa.toml \
   --font resources/fonts/MiSansVF.ttf \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
+  --out target/skyward-nuwa.img
 ```
 
 Tests and lints run on the computer; what runs only on the phone is linted for it:
@@ -279,6 +377,17 @@ such as `en` or `zh-TW`:
 cargo run --release -p skyward-preview -- target/preview --lang en
 ```
 
+### Releasing
+
+A tag named `nuwa-v…` on this repository's `main` builds the nuwa image alone and
+publishes it, in `.github/workflows/release-nuwa.yml`; the build is the version the
+tag names, so Skyward's own update check compares like with like:
+
+```sh
+git tag nuwa-v2.1
+git push fork nuwa-v2.1
+```
+
 ### Translations
 
 Each language's texts are one file in `crates/skyward-ui/locales`, named by its
@@ -296,3 +405,7 @@ for two texts that run into each other.
 ## License
 
 [GPL-3.0-or-later](LICENSE)
+
+Skyward is Copyright (C) 2026 Kirk Lin. The port to the Xiaomi 13 Pro (`nuwa`) and
+its upkeep are by [xiuxiu391](https://github.com/xiuxiu391), 2026, under the same
+licence.
