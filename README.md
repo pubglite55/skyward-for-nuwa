@@ -8,7 +8,7 @@ Skyward is a recovery written in Rust, from scratch.
 
 > This repository carries Skyward to the **Xiaomi 13 Pro** (`nuwa`), on top of
 > upstream [kirklin/skyward](https://github.com/kirklin/skyward) 0.5.2. The port
-> and its upkeep are by **[xiuxiu391](https://github.com/xiuxiu391)**. Every other
+> and its upkeep are by **[pubglite55](https://github.com/pubglite55)**. Every other
 > phone is upstream's; a release here is made from a tag named `nuwa-v*` and holds
 > this phone's image alone.
 
@@ -394,5 +394,5 @@ for two texts that run into each other.
 [GPL-3.0-or-later](LICENSE)
 
 Skyward is Copyright (C) 2026 Kirk Lin. The port to the Xiaomi 13 Pro (`nuwa`) and
-its upkeep are by [xiuxiu391](https://github.com/xiuxiu391), 2026, under the same
+its upkeep are by [pubglite55](https://github.com/pubglite55), 2026, under the same
 licence.

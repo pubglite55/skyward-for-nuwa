@@ -73,7 +73,7 @@ jobs:
           cat > notes.md <<NOTES
           # Skyward for nuwa · 小米 13 Pro
 
-          基于 kirklin/skyward 0.5.2 的移植版，由 xiuxiu391 移植与维护，只服务小米 13 Pro（nuwa），commit ${GITHUB_SHA::7}。
+          基于 kirklin/skyward 0.5.2 的移植版，由 pubglite55 移植与维护，只服务小米 13 Pro（nuwa），commit ${GITHUB_SHA::7}。
           开机进首页，data 分区按需打开：点「解密」或直接进「文件」时才会去解。
 
           ## 这一版（2.0.2）
@@ -81,7 +81,7 @@ jobs:
           跟到上游 0.5.2 之后，把本移植自己的东西按新界面重新接回，并把合并时漏掉的补齐。
 
           - **重新接回**：记住锁屏密码、WLAN 自动连接、记住密码、无线传输（高级 → 无线传输）、
-            解密页的五步进度环，以及关于本机页的 `© 2026 Kirk Lin · xiuxiu391 (nuwa)` 署名
+            解密页的五步进度环，以及关于本机页的 `© 2026 Kirk Lin · pubglite55 (nuwa)` 署名
           - **删除**：用内存顶替内部存储。分区打不开时不再拿内存挂到 `/sdcard`，这条路留在 2.0.1；
             现在打不开就是打不开，页面照实说
           - **不再提供**：网络下载页（直链下载、8081 口令页、`link.txt`）和文件列表排序页。

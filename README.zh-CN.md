@@ -8,7 +8,7 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 > 这个仓库把 Skyward 带到**小米 13 Pro**（代号 `nuwa`），基于上游
 > [kirklin/skyward](https://github.com/kirklin/skyward) 0.5.2。移植与维护由
-> **[xiuxiu391](https://github.com/xiuxiu391)** 负责。其它机型都由上游发布；
+> **[pubglite55](https://github.com/pubglite55)** 负责。其它机型都由上游发布；
 > 这里的版本由 `nuwa-v*` 的 tag 构建，只包含这一台手机的镜像。
 
 <p align="center">
@@ -285,4 +285,4 @@ git push fork nuwa-v2.1
 [GPL-3.0-or-later](LICENSE)
 
 Skyward 版权归 Kirk Lin 所有（2026）。移植到小米 13 Pro（`nuwa`）以及后续维护由
-[xiuxiu391](https://github.com/xiuxiu391) 完成（2026），同样以本许可证发布。
+[pubglite55](https://github.com/pubglite55) 完成（2026），同样以本许可证发布。
