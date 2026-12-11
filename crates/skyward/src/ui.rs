@@ -1023,7 +1023,17 @@ fn detach(services: Vec<Service>) -> Detach {
         let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
         let mounted = skyward_vab::mounted_partitions(slot)?;
         let busy = services::pin(&services, &mounted)?;
-        skyward_vab::release_partitions(slot, &busy)
+        // A partition a program holds is taken off the tree at once rather
+        // than left mounted, and one that will not come off either way is
+        // told and left: the package is still worth writing beside it.
+        let released = skyward_vab::release_partitions(slot, &busy)?;
+        for at in &released.forced {
+            skyward_sys::kmsg(&format!("{} came off the tree at once", at.display()))?;
+        }
+        for (at, why) in &released.kept {
+            skyward_sys::kmsg(&format!("{} stays where it is: {why}", at.display()))?;
+        }
+        Ok(())
     })
 }
 
