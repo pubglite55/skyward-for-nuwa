@@ -1,161 +1,217 @@
 ![Skyward Recovery](assets/hero.jpg)
 
-# Skyward for nuwa
+# Skyward
 
 [English](README.md) | 简体中文
 
-Skyward 是用 Rust 从零编写的 Android recovery：没有 TWRP 的框架，不基于 AOSP recovery，也没有 Java。它像原厂 recovery 一样从 recovery 分区启动，自己绘制界面，做 recovery 该做的事 —— 打开 data 分区、安装刷机包、备份分区、清除数据、挂载分区，以及把存储交给电脑。
+Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
-这个仓库把它带到一台手机上：**小米 13 Pro**（代号 `nuwa`），基于上游 [kirklin/skyward](https://github.com/kirklin/skyward) 0.3.0。移植与维护：**[xiuxiu391](https://github.com/xiuxiu391)**。
+<p align="center">
+  <img src="assets/home.png" width="30%" alt="首页">
+  <img src="assets/settings-dark.png" width="30%" alt="深色模式下的设置">
+  <img src="assets/time-zone.png" width="30%" alt="时区">
+</p>
 
-<table>
-  <tr>
-    <td align="center"><img src="docs/images/home.png" width="230" alt="主页"></td>
-    <td align="center"><img src="docs/images/decrypt.png" width="230" alt="解密"></td>
-    <td align="center"><img src="docs/images/install.png" width="230" alt="安装"></td>
-  </tr>
-  <tr>
-    <td align="center">主页：手机状态与全部入口</td>
-    <td align="center">解密：硬件包裹的密钥，五步进度</td>
-    <td align="center">安装：内部存储 / U 盘 / 电脑</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/images/files.png" width="230" alt="文件"></td>
-    <td align="center"><img src="docs/images/backup.png" width="230" alt="备份"></td>
-    <td align="center"><img src="docs/images/settings.png" width="230" alt="设置"></td>
-  </tr>
-  <tr>
-    <td align="center">文件：内部存储、U 盘与各分区</td>
-    <td align="center">备份：每部分单独记录、整体校验</td>
-    <td align="center">设置：主题、语言、时区、息屏</td>
-  </tr>
-</table>
+## 功能
 
-> 这些图由仓库里的预览工具按本机型的配置绘制（`cargo run -p skyward-preview`），不是从别的机器上截的。
+### 双系统
 
-## 它能做什么
+![一台手机可以安装两个系统](slides/zh-CN/out/01-dual-boot.png)
 
-- **打开 data 分区**：按手机自己的分区描述启动它的密钥程序（监听、keymint、gatekeeper、weaver、安全元件等），取硬件包裹的密钥；支持文件级加密与锁屏保护的用户文件。
-- **安装**刷机包、完整系统更新包和分区镜像，来源可以是内部存储、U 盘或 `adb sideload`。
-- **备份与恢复**分区和文件，每个备份都会校验。
-- **清除数据**，格式化和修复文件系统。
-- **挂载**当前槽位的分区，切换槽位。
-- **文件管理与终端**：文件管理器、shell 和内核日志。
-- **把存储交给电脑**（MTP），同时提供 adb 和 fastbootd。
-- **连接 WLAN**，记住了密码的会在开机时自己连上。
-- **无线传输**：同一网段的电脑用浏览器打开 `http://手机地址:8080/`，列目录、下载、拖放上传。
-- **网络下载**：输入直链即下到 `Download/`，可续传；地址太长时用另一台手机扫页面上的码（8081）输入，或读 `link.txt`。
-- **双系统**：在 data 分区里养第二个系统。
-- **自我更新**：从自己的 Releases 安装新版本。
-- 浅色与深色主题；简体中文、繁体中文和英文；音量键全程可操作。
+![切换系统只改写两个分区](slides/zh-CN/out/02-dual-boot-partitions.png)
 
-## 这一版带来的
+第二系统的安装包格式和启动过程见下文的[双系统的工作方式](#双系统的工作方式)。
 
-**data 打不开时，内存顶内部存储。** 分区被清空、还没被系统建过，或者就是打不开时，恢复会拿一块内存挂到 `/sdcard`（可用内存的 3/4，且不少于 8 GB，上限而非预分配），建好 `Download` 和 `Pictures/Screenshots`。于是「内部存储」照常可写：无线传输、MTP、文件管理都能把刷机包送进来，送进来就能刷。重启即清空，页面会说明这一点。正常开机不启用（分区里有文件系统就不碰）。
+### 解密
 
-**格式化 data 只做它能安全做的部分。** 清空分区、丢掉旧密钥、建好文件系统；密钥留给系统下次开机自己建 —— 这颗安全世界不接受恢复替它生成密钥（请求下去整机重启，两次复现）。所以格式化之后：刷入系统、开机，data 就回来了。
+![用锁屏图案或密码解密 data 分区](slides/zh-CN/out/03-decrypt.png)
 
-**密钥程序从手机自己的分区描述来。** 读 `/vendor`、`/odm`、`/system_ext`、`/system/etc/init/*.rc`，按 init 的语义启动监听、keymint、gatekeeper、目录服务和启动控制；配置里同类的项让位。换系统版本、换移植 ROM，都能对上。
+### 安装
 
-**跨代密钥。** `devices/nuwa.toml` 声明 `build_release = "17"`、`build_patch = "2099-12-31"`，同时写系统属性和 vendor 属性：数据由更新的系统写出时，keymint 不会拿 `-62` 把恢复挡在外面。
+![从三个来源安装四种安装包](slides/zh-CN/out/04-install.png)
 
-**其余是这个分支自己的**：无线传输 8080、下载页二维码 8081 与 `link.txt`、WLAN MAC 记住或生成、锁屏密码记住、触摸屏随面板唤醒、安装前把占用的分区强制摘下。
+刷机包的安装脚本可以使用 `7za` 和 `zstd`，支持刷入 super 镜像使用 zstd 压缩的第三方 ROM；`unzip -p` 边解压边输出镜像。安装脚本还可以使用 `avbctl` 关闭验证启动的校验，使用 `resetprop` 读取和设置属性。
 
-## 在这台手机上验证过什么
+分区镜像按内容识别：boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 和整个 super 的镜像各自刷入对应的分区；包含 erofs、ext4 或 f2fs 文件系统的镜像可以刷入当前槽位在 super 中的任何一个逻辑分区，刷入前这个逻辑分区会调整为镜像的大小，和 fastbootd 的做法相同。内容无法识别的镜像按文件名刷入同名的分区，例如 `modem.img` 刷入 modem，这个分区必须在两个槽位各有一份，或者是 super 中的逻辑分区。sparse 格式的镜像在刷入时展开。系统更新尚未合并的时候，暂不刷入 super 和其中的逻辑分区。
 
-| | 状态 |
-| --- | --- |
-| 启动、界面、触摸、音量键、截图 | 已验证 |
-| 两槽刷入后启动 | 已验证（v2.0.1：`nuwa 2.0.1 recovery up`，misc 为空时直接进首页） |
-| 打开 data 分区 | 已验证（密钥由 Android 17 写出，手机运行 16） |
-| 密钥程序按分区描述启动 | 已验证（qseecomd / ssgtzd / keymint / hwservicemanager / gatekeeper / boot 六个都起） |
-| adb、fastbootd、MTP | 已验证 |
-| 无线传输 8080、下载页 8081 | 构建与预览通过 |
-| 内存顶内部存储（3/4，≥8 GB） | 已验证：`tmpfs 8.0G /sdcard`，`adb push` 进 `Download/` 成功 |
-| 安装、备份与恢复、双系统、在线更新 | 继承自上游，尚未在此机型逐项实测 |
+### 在线更新
 
-## 刷入
+![系统和 Skyward 都能在线更新](slides/zh-CN/out/05-updates.png)
 
-只需要解锁的 bootloader。从 [Releases](https://github.com/pubglite55/skyward-for-nuwa/releases) 下载 zip（由 `nuwa-v*` 标签发布，文件名形如 `skyward-nuwa-<版本>-<原厂版本>`），用 `SHA256SUMS.txt` 核对，解压后把镜像刷进两个槽位：
+### 备份和恢复
+
+![系统、应用、照片和 IMEI 都可以备份](slides/zh-CN/out/06-backup.png)
+
+### 文件管理
+
+![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
+
+### 终端
+
+![手机上就能运行 root shell](slides/zh-CN/out/08-terminal.png)
+
+### 连接电脑
+
+![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
+
+### 清除数据
+
+![每一项都写明会清除哪些内容](slides/zh-CN/out/10-wipe.png)
+
+### 替换原厂 recovery
+
+![系统发来的请求，Skyward 照常处理](slides/zh-CN/out/11-requests.png)
+
+### 搜索
+
+![输入拼音首字母，就能找到功能](slides/zh-CN/out/12-search.png)
+
+### 高级
+
+![系统出了问题，可以先在这里修复](slides/zh-CN/out/13-tools.png)
+
+### 关于本机
+
+![电池剩余容量和充电循环都能查看](slides/zh-CN/out/14-specs.png)
+
+### 其他功能
+
+- 重启到系统、recovery、fastboot、bootloader 和 EDL，切换启动槽位
+- 浅色和深色模式
+- 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、Polski 和日本語。系统语言在这些语言之中时，Skyward 启动后使用系统语言，其他情况使用英文
+
+### 没有系统时
+
+![super 中没有系统，也能装回一个系统](slides/zh-CN/out/15-no-system.png)
+
+## 支持的机型
+
+| 机型 | 代号 | 测试的系统版本 |
+| --- | --- | --- |
+| 小米 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM（Android 17） |
+| 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
+| REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
+| 小米 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM（Android 16） |
+
+### 🚧 施工中
+
+这些机型的镜像按照各自的原厂固件构建，还没有在真机上试过。屏幕、触摸、WLAN 和振动已经配置好。解密 data 分区所需的程序由 Skyward 在手机上从已安装系统的 init 脚本和服务描述中读出，每个机型的读取结果都用原厂固件核对过，这些程序在这些机型上的运行情况还没有验证。
+
+| 机型 | 代号 | 构建所用的系统版本 |
+| --- | --- | --- |
+| 🚧 小米 13 | `fuxi` | OS3.0.309.0.WMCCNXM（Android 16） |
+| 🚧 小米 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM（Android 16） |
+| 🚧 小米 14 | `houji` | OS4.0.2.0.XNCCNXM（Android 17） |
+| 🚧 小米 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM（Android 16） |
+| 🚧 小米 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM（Android 16） |
+| 🚧 小米 15 | `dada` | OS4.0.4.0.XOCCNXM（Android 17） |
+| 🚧 小米 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM（Android 16） |
+| 🚧 小米 17 | `pudding` | OS4.0.4.0.XPCCNXM（Android 17） |
+| 🚧 小米 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM（Android 17） |
+| 🚧 小米 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM（Android 17） |
+| 🚧 小米 17 Max | `byron` | OS3.0.310.0.WAFCNXM（Android 16） |
+| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM（Android 16） |
+| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM（Android 16） |
+| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM（Android 16） |
+| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM（Android 17） |
+| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM（Android 16） |
+| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM（Android 17） |
+| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM（Android 17） |
+
+## 安装 Skyward
+
+Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/kirklin/skyward/releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
 
 ```sh
-unzip skyward-nuwa-v2.0.1-OS3.0.312.0.WMBCNXM.zip
-fastboot flash recovery_a skyward-nuwa-v2.0.1-OS3.0.312.0.WMBCNXM.img
-fastboot flash recovery_b skyward-nuwa-v2.0.1-OS3.0.312.0.WMBCNXM.img
+unzip skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.zip
+fastboot flash recovery skyward-v0.5.2-nezha-OS4.0.4.0.XPACNXM.img
 fastboot reboot recovery
 ```
 
-之后新版本解压后可以直接在 Skyward 的「安装」页刷入。打开 **自动重新刷入 Skyward** 之后，系统更新或覆盖 recovery 分区的刷机包会把 Skyward 刷回去。
+之后连接 WLAN，就可以在“设置”的“Skyward 更新”页面更新到最新版本，也可以在 Skyward 自己的“安装”页面安装解压出来的新版镜像。打开 **自动重新刷入 Skyward** 之后，系统更新或者刷机包覆盖 recovery 分区的时候，Skyward 会重新刷回这些分区。
 
-刷 recovery 不会改动系统，OTA 也照常可用；要回到原厂 recovery，刷回原厂镜像即可。
+Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recovery 的时候，任何人拿到手机和数据线都能访问其中的存储。
 
-## 页面
+## 双系统的工作方式
 
-| 页面 | 用途 |
+Skyward 可以在手机自身分区中的系统旁边安装第二系统，主系统是 HyperOS 或者第三方 ROM 都可以，并在首页的“双系统”中切换。第二系统的根文件系统是 data 分区中的一个文件，文件系统不能移动或删除它，Skyward 直接通过分区读写其中的内容；两个系统的启动镜像保存在另一个这样的文件中。切换系统只改写下次启动槽位的 boot 和 init_boot 分区，每一步都先记录在 /metadata 中，切换过程中断电的话，Skyward 下次启动时会完成这次切换。vendor_boot、dtbo、recovery、vbmeta、固件和 super 都保持不变，第二系统使用主系统的 vendor_boot 和 dtbo 启动。
+
+其他操作写入启动分区之前，Skyward 会先把主系统的启动镜像写回：安装、切换启动槽位、fastboot、恢复出厂设置，以及备份或恢复启动分区。系统更新尚未合并的时候，暂不切换到第二系统；备份 data 分区的时候不包含第二系统。
+
+第二系统的安装包是 zip 文件，和其他安装包一样在“安装”页面安装：
+
+| 文件 | 内容 |
 | --- | --- |
-| 主页 | 手机状态，以及通往其它页面的入口 |
-| 解密 | 说明数据分区为什么还关着；需要时提供解锁锁屏的地方 |
-| 文件 | 文件管理器，覆盖内部存储、U 盘和当前槽位的分区 |
-| 安装 | 刷机包与镜像：从某个位置、U 盘或 `adb sideload` |
-| 备份 | 把分区和文件备份，以及从备份恢复 |
-| 恢复 | 从备份里挑几部分写回去 |
-| 挂载 | 当前槽位的分区：挂载、卸载、格式化、修复 |
-| 清除 | 数据、缓存，以及手机自己的日志 |
-| 双系统 | 在 data 分区里安装、切换、移除第二个系统 |
-| 无线传输 | 把内部存储交给同一网段的浏览器：列目录、下载、上传 |
-| 网络下载 | 从直链下载到 `Download/`，可续传；二维码或 `link.txt` 送地址 |
-| 高级 | 终端、内核日志、修复 SELinux、文件系统、更新、无线传输开关 |
-| 设置 | 主题、语言、时区、息屏时间、振动、文件传输 |
-| 重启 | 系统、recovery、fastboot、bootloader、EDL，以及启动哪个槽位 |
-| 关于 | 版本、手机信息、项目来源 |
+| `system.toml` | `id`、`name`、`version` 和 `filesystem`；`init` 是根文件系统中第一个运行的程序，默认为 `/sbin/init`；`minimum` 是根文件系统至少需要的空间，单位为字节 |
+| `boot.img` | bootloader 启动的内核 |
+| `rootfs.img` | 根文件系统的镜像，格式为 `filesystem` 指定的文件系统 |
+| `init_boot.img` | 只有自带第一阶段 ramdisk 的系统需要 |
 
-## 解密
+没有自带 init_boot 镜像的系统，从 Skyward 生成的 init_boot 镜像启动。其中的程序按照主系统第一阶段的方式加载第一阶段的内核模块，包括模块之间的软依赖和内核命令行中给模块的参数，然后在 data 分区中找到根文件系统，挂载之后运行其中的 `init`。启动过程中出现任何错误，这个程序都会进入 Skyward，和主系统启动失败时进入 recovery 一样：它在 misc 中留下原因，把当前槽位 recovery 分区中的 ramdisk 按照 bootloader 启动 recovery 时内核解包的方式解包到自己的 ramdisk 上，然后交给 Skyward 的第一个程序运行，所以无论 bootloader 怎样处理重启，都能进入 Skyward。Skyward 显示原因；用户在“双系统”中切换之前，下次启动的仍是第二系统。启动长时间没有进展时，这个程序改为重启到 recovery；交给第二系统之前手机重启的话，下次启动时它会在 misc 中看到同样的请求，先进入 Skyward。两种方式都无法进入 Skyward 时，手机停留在出错的地方，不会反复启动同一个系统。自带第一阶段 ramdisk 的系统可以运行 Skyward 放在 `/skyward/map` 的程序，它把根文件系统映射为块设备，并输出设备节点的路径。每次切换到第二系统，Skyward 都用自己带的程序写入第二系统的 init_boot 镜像，所以更新 Skyward 以后，第二系统也用新的程序启动。
 
-数据分区是**按需打开**的：进入文件管理时打开，需要读写 `/data` 的安装也会先打开它。没有设置锁屏时自动打开，设置了锁屏时会询问。metadata 的密钥由手机硬件包裹，不需要输入任何东西。
-
-密钥按照**它被造出来时的构建**来度量，比当前系统更新的密钥会被拒绝使用，直到续期 —— 而更新构建的密钥永远得不到续期。这台手机的数据由 HyperOS 4（Android 17，补丁级 2099-12-31）写出，所以 `devices/nuwa.toml` 声明了那个构建：
-
-```toml
-build_release = "17"
-build_patch = "2099-12-31"
-```
-
-补丁级同时报给系统属性和 **vendor** 属性，因为密钥是对着 vendor 构建度量的。如果手机以后被更新的系统重置过，这两行要改成那个系统的构建。日志会写明密钥的代际与分区是否打开：
-
-```
-skyward: ro.vendor.build.security_patch speaks for the configuration's 2099-12-31, not the installed system's 2025-08-01
-skyward: the data partition is open: f2fs at /data
-```
-
-## 出问题时
-
-**数据分区一直关着。** 看日志里的 `generation N`：密钥由那个代际的构建造出，recovery 必须为那个构建说话 —— 这就是上面的 `build_release` / `build_patch`。
-
-**分区是空的、什么都打不开。** 恢复会把内存挂成内部存储，先刷系统：刷完开机，系统自己把 data 建起来。
-
-**它要求输入密码。** 那是用户个人文件的锁屏密码，就是开机时用的那个；分区本身不需要密码就能打开。
-
-**系统更新之后 Skyward 没了。** 原厂 OTA 会重写 recovery 分区。在设置里打开 **自动重新刷入 Skyward**，或者重新刷一次镜像。
-
-**开不了机，但手机没坏。** 电源 + 音量上进入 recovery，电源 + 音量下进入 fastboot。super 里没有系统时 Skyward 依然能启动，屏幕、按键、adb 和 fastbootd 都在，足够装回一个系统。
-
-**装包时报分区忙。** 已经不报了：恢复自己启动的密钥、触摸、WLAN 程序占着分区时，它把挂载点直接摘下再写，日志里是 `came off the tree at once`。
-
-**电脑上看不见手机。** 设备管理器里明明有 `Android Composite ADB Interface`，`adb devices` 却是空的：电脑上那个常驻的 adb 服务端占着设备句柄，它自己的日志里是 `Failed to open device handle ... Error [5]: 拒绝访问`。把 adb 进程全部结束再起一次就好，手机不用动：
-
-```sh
-taskkill /F /IM adb.exe
-adb start-server
-```
-
-**开机日志里说 WLAN 没起来。** 那是 `the WLAN did not come up: ... No such device`：驱动模块刚加载完、网卡还没注册好，开机那一次自检落空了。`wlan0` 随后就在，WLAN 页的扫描和连接照常。
-
-**adb 不用授权就能访问存储。** 这是设计如此：Skyward 里的 adb 是不需要确认的 root shell。手机处于 recovery 时，任何人拿到手机和数据线都能访问其中的存储。
+正在运行的系统也可以请求切换：在 misc 中写入 `boot-recovery` 和 `--switch_system=installed`，或者 `--switch_system=` 加上第二系统的 `id`，然后重启到 recovery。bootloader 仍然启动这个槽位的话（小米 13 Ultra 连着 USB 线时可能这样），Skyward 的程序会在下次启动时在 misc 中看到这个请求，先进入 Skyward。
 
 ## 构建
 
-需要 `rust-toolchain.toml` 指定的稳定版 Rust、它的 `aarch64-linux-android` 目标、Android NDK r29 和 [cargo-ndk](https://github.com/bbqsrc/cargo-ndk)。镜像基于 `devices/nuwa.toml` 指定的原厂 recovery 构建，从小米自己的更新包里取出并核对 SHA-256。命令、测试和预览工具见 [docs/BUILDING.md](docs/BUILDING.md)。
+Skyward 使用 `rust-toolchain.toml` 指定版本的 Rust 和它的 `aarch64-linux-android` 目标、Android NDK r29 和 [cargo-ndk](https://github.com/bbqsrc/cargo-ndk) 构建。recovery 服务针对手机构建，打包工具针对电脑构建：
 
-## 来源
+```sh
+cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
+cargo build --release -p skyward-pack
+```
 
-Skyward 来自 [kirklin/skyward](https://github.com/kirklin/skyward)，作者 kirklin 及其贡献者；小米 13 Pro（`nuwa`）的移植与维护由 **xiuxiu391** 完成，代码基于上游 0.3.0。许可证为 [GPL-3.0-or-later](LICENSE)。
+第二系统启动时运行的第一个程序在任何动态库可用之前运行，因此构建为静态程序：
+
+```sh
+RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
+```
+
+打包工具从小米服务器上这个版本的完整更新包中取出原厂 recovery 分区，只读取这个分区所在的部分，并且按照设备配置文件核对 SHA-256：
+
+```sh
+target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
+```
+
+然后在它的基础上构建镜像：
+
+```sh
+target/release/skyward-pack recovery \
+  --stock target/stock/nezha/recovery.img \
+  --binary target/aarch64-linux-android/release/skyward \
+  --system-init target/system-init/aarch64-linux-android/release/system-init \
+  --config devices/nezha.toml \
+  --font resources/fonts/MiSansVF.ttf \
+  --mono resources/fonts/KirkMono-Regular.ttf \
+  --mono-license resources/fonts/KirkMono-OFL.txt \
+  --out target/skyward-nezha.img
+```
+
+测试和代码检查在电脑上运行；只在手机上运行的代码按照手机目标检查：
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo ndk -t arm64-v8a --platform 30 clippy --workspace --all-targets -- -D warnings
+```
+
+名称以 `on_the_phone` 开头的测试会创建文件系统、挂载分区、设置加密密钥，这些操作只有手机能够完成。把一台已经进入 Skyward、数据分区已经打开的手机通过 adb 连接到电脑，`cargo ndk` 会把每个测试程序推送到手机上运行，测试逐个执行：
+
+```sh
+cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-install -p skyward-mtp -p skyward-vab on_the_phone -- --test-threads=1
+```
+
+`skyward-preview` 无需手机，在电脑上把页面绘制成 PNG 文件：每个页面完整绘制成长截图的样子，覆盖它可能处于的各种状态，另外还有触摸和动画过程中某些时刻的屏幕。`--lang` 按照地区代码选择语言，例如 `en` 或者 `zh-TW`：
+
+```sh
+cargo run --release -p skyward-preview -- target/preview --lang en
+```
+
+### 翻译
+
+每种语言的文字是 `crates/skyward-ui/locales` 里的一个文件，以地区代码命名，例如 `tr.toml`、`pt-BR.toml`。`en.toml` 是参照文件，每条文字上方的注释说明它显示在哪里。构建时会读取全部文件，缺少某条文字，或者花括号里的名称和英文不一致，构建就会停止。
+
+修正翻译时，直接修改对应语言文件里的文字。用 `skyward-preview --lang` 把页面按这种语言绘制出来检查效果：每绘制完一个页面，它会列出这个页面上显示不下的文字：`cut short in` 是以省略号结尾的文字，`set at 80% in` 是为了放进按键、按钮或滑动条而缩小了字号的文字，`past the edge in` 是超出屏幕的文字，`overlap in` 是互相重叠的两段文字。
+
+## 许可证
+
+[GPL-3.0-or-later](LICENSE)

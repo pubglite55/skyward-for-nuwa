@@ -2,22 +2,21 @@
 //! far it has come.
 
 use anyhow::{ensure, Context, Result};
-use skyward_backup::archive::{self, Skipped};
+use skyward_backup::archive::{self, Others, Skipped};
 use skyward_backup::store::{self, Reader, Stored, Writer};
-use skyward_backup::{Item, Manifest, Part, FORMAT};
+use skyward_backup::{Item, Manifest, Part, FOLDER, FORMAT, FORMAT_WITHOUT_STORAGE};
 use skyward_block::{mount, BY_NAME};
+use skyward_crypto::data::SHARED_STORAGE;
 use skyward_files::{Cancelled, Ownership};
 use skyward_vab::{Slot, SnapshotState};
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::{AsRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 /// The most often how far the work has come is told.
@@ -41,19 +40,43 @@ const ENTRY_BYTES: u64 = 2048;
 const BOOT: [&str; 8] = ["boot", "init_boot", "vendor_boot", "dtbo", "vbmeta", "vbmeta_system", "vbmeta_vendor", "recovery"];
 
 /// The order a restore writes the parts in: what starts the phone and what
-/// it starts, then the baseband's, then the data partition's files, which
-/// take longest.
-const RESTORE_ORDER: [Part; 4] = [Part::Boot, Part::System, Part::Efs, Part::Data];
+/// it starts, then the baseband's, then the files of the data partition
+/// and of internal storage, which take longest. The data partition's go
+/// first, the users' own folders in internal storage being among what
+/// they are put back into.
+const RESTORE_ORDER: [Part; 5] = [Part::Boot, Part::System, Part::Efs, Part::Data, Part::Media];
+
+/// Internal storage, from the data partition.
+const STORAGE: &str = "media";
+
+/// What of internal storage is the apps', from the data partition, and
+/// goes with the data partition's files: each user's Android folder, where
+/// an app keeps files under its own name and as its own user, and the
+/// folder the users share the apps' expansion files in.
+const APPS_FOLDERS: [&str; 2] = ["media/*/Android", "media/obb"];
+
+/// The same from internal storage, which a backup of the users' own files
+/// there leaves out.
+const APPS_FOLDERS_IN_STORAGE: [&str; 2] = ["*/Android", "obb"];
+
+/// Each user's Android folder in internal storage, and the folders in it
+/// the apps keep theirs in.
+const APPS_FOLDER: &str = "Android";
+const APPS_KINDS: [&str; 3] = ["data", "media", "obb"];
+
+/// Where each user the phone has keeps a folder named by the user's
+/// number, from the data partition: what the user's apps read before the
+/// screen lock is entered.
+const USERS: &str = "user_de";
 
 /// What a backup of the data partition leaves out on every phone, and a
-/// restore leaves as it is: internal storage, which is the user's own; the
-/// keys the partition opens with, and what the lock screen and the key
-/// service bind to the secure world, which an older copy would not open;
-/// what the system makes again, its caches, compiled code and the updates
-/// it downloaded; and the second system, which lies where /metadata keeps
-/// it.
-const DATA_SKIPPED: [&str; 21] = [
-    "media",
+/// restore leaves as it is: the keys the partition opens with, and what
+/// the lock screen and the key service bind to the secure world, which an
+/// older copy would not open; what the system makes again, its caches,
+/// compiled code and the updates it downloaded; and the second system,
+/// which lies where /metadata keeps it. Internal storage is left out
+/// besides, but for the apps' folders in it.
+const DATA_SKIPPED: [&str; 20] = [
     "lost+found",
     "per_boot",
     "unencrypted",
@@ -76,15 +99,30 @@ const DATA_SKIPPED: [&str; 21] = [
     "skyward/systems",
 ];
 
-/// What of the data partition backups leave out on this phone: what every
-/// phone's do, and what the phone's own secure world keeps in step.
-pub fn data_skipped(phone: &[String]) -> Vec<String> {
-    DATA_SKIPPED.iter().map(|s| s.to_string()).chain(phone.iter().cloned()).collect()
+/// What of the data partition a backup in the layout `format` leaves out
+/// on this phone: what every phone's does, what the phone's own secure
+/// world keeps in step, which `phone` lists, and internal storage; all of
+/// it in the layout before, all but the apps' folders since.
+fn data_skipped(phone: &[String], format: u32) -> Skipped {
+    let paths: Vec<String> = DATA_SKIPPED.iter().map(|s| s.to_string()).chain([STORAGE.to_string()]).chain(phone.iter().cloned()).collect();
+    let skipped = Skipped::new(&paths);
+    match format {
+        FORMAT_WITHOUT_STORAGE => skipped,
+        _ => skipped.but(&APPS_FOLDERS.map(String::from)),
+    }
+}
+
+/// What of internal storage a backup of the users' own files leaves out:
+/// the apps' folders, which go with the data partition's files, and the
+/// backups kept there, this one among them.
+fn storage_skipped() -> Skipped {
+    let paths: Vec<String> = APPS_FOLDERS_IN_STORAGE.iter().map(|s| s.to_string()).chain([format!("*/{FOLDER}")]).collect();
+    Skipped::new(&paths)
 }
 
 pub struct BackupTask {
     /// Which of [`Part::ALL`] to take.
-    pub parts: [bool; 4],
+    pub parts: [bool; 5],
     /// The folder of backups at the place chosen; this one goes into a
     /// folder of its own there, called `stamp`.
     pub into: PathBuf,
@@ -96,12 +134,15 @@ pub struct BackupTask {
     /// writable for the backup, and read-only again after: a USB drive.
     pub remount: Option<PathBuf>,
     /// When the backup is made, in Unix seconds, the phone by its
-    /// codename, and the system it runs, by its version.
+    /// codename, and the system it runs, by its version and by the
+    /// Android it is.
     pub made: i64,
     pub device: String,
     pub system: Option<String>,
+    pub android: Option<String>,
     /// The phone's partitions of the baseband's settings and the sensors'
-    /// calibration, and what of the data partition it leaves out.
+    /// calibration, and what of the data partition its own secure world
+    /// keeps in step, which a backup leaves out.
     pub efs: Vec<String>,
     pub skipped: Vec<String>,
 }
@@ -109,8 +150,12 @@ pub struct BackupTask {
 pub struct RestoreTask {
     pub folder: PathBuf,
     /// Which of [`Part::ALL`] to restore.
-    pub parts: [bool; 4],
+    pub parts: [bool; 5],
     pub device: String,
+    /// The Android the phone's system is, as its release reads.
+    pub android: Option<String>,
+    /// What of the data partition the phone's own secure world keeps in
+    /// step, which a restore leaves as it is.
     pub skipped: Vec<String>,
     /// What has to happen before the slot's partitions in super are written
     /// over, as before an update.
@@ -135,8 +180,10 @@ pub enum Refusal {
     OtherPhone(String),
     /// This partition in super is not the size it was backed up at.
     Resized(String),
-    /// The data partition has been made afresh since the backup.
-    DataReset,
+    /// The data partition's files are those of a newer Android than the
+    /// phone's system is, which does not read them: the release the backup
+    /// was made on, and the phone's.
+    OlderAndroid { was: String, now: String },
 }
 
 impl std::fmt::Display for Refusal {
@@ -146,7 +193,7 @@ impl std::fmt::Display for Refusal {
             Refusal::Update(state) => write!(f, "an update is in flight ({state:?})"),
             Refusal::OtherPhone(device) => write!(f, "the backup was made on {device}"),
             Refusal::Resized(name) => write!(f, "{name} is not the size it was backed up at"),
-            Refusal::DataReset => write!(f, "the data partition has been made afresh since the backup"),
+            Refusal::OlderAndroid { was, now } => write!(f, "the data partition was backed up on Android {was}, and the phone runs Android {now}"),
         }
     }
 }
@@ -166,12 +213,11 @@ pub enum Event {
 }
 
 pub enum End {
-    /// A backup made, in this folder, with how many files were left out
-    /// because this recovery may not read them.
-    Saved(PathBuf, u64),
+    /// A backup made, in this folder.
+    Saved(PathBuf),
     /// A backup restored, but for the folders a key of their own began in
     /// that are gone, which only the system makes, with what the backup
-    /// held in them.
+    /// held in them: those of users the phone has not got.
     Restored { unmade: Vec<PathBuf> },
     /// Stopped as asked, with nothing of the backup left, or nothing of
     /// the restore written.
@@ -181,82 +227,58 @@ pub enum End {
 }
 
 pub struct Worker {
-    events: Receiver<Event>,
-    /// Readable while events wait.
-    wake: OwnedFd,
     cancel: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    /// The screen lets it go once the work has ended.
+    worker: skyward_sys::worker::Worker<Event>,
 }
 
 impl Worker {
     pub fn start(task: Task) -> Result<Worker> {
-        let mut fds = [0; 2];
-        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
-            return Err(io::Error::last_os_error()).context("make the backup worker's wake pipe");
-        }
-        let (wake, signal) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        let (tx, events) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
-        let thread = thread::Builder::new()
-            .name("backup".into())
-            .spawn(move || {
-                let tell = |event: Event| {
-                    // The screen only stops listening once it has let the
-                    // worker go.
-                    let _ = tx.send(event);
-                    unsafe { libc::write(signal.as_raw_fd(), [1u8].as_ptr().cast(), 1) };
-                };
-                let ended = match task {
-                    Task::Backup(t) => backup(t, &tell, &stop).map(|(folder, left_out)| End::Saved(folder, left_out)),
-                    Task::Restore(t) => restore(t, &tell, &stop).map(|unmade| End::Restored { unmade }),
-                };
-                let end = match ended {
-                    Ok(end) => end,
-                    Err(e) if e.is::<Cancelled>() => End::Stopped,
-                    Err(e) => match e.downcast::<Refusal>() {
-                        Ok(refusal) => End::Refused(refusal),
-                        Err(e) => End::Failed(format!("{e:#}")),
-                    },
-                };
-                let said = match &end {
-                    End::Saved(folder, left_out) => format!("backup saved in {} with {left_out} files left out", folder.display()),
-                    End::Restored { unmade } => format!("backup restored, all but {unmade:?}"),
-                    End::Stopped => "backup stopped".into(),
-                    End::Refused(why) => format!("backup refused: {why}"),
-                    End::Failed(why) => format!("backup failed: {why}"),
-                };
-                skyward_sys::kmsg(&said).expect("the kernel log takes a line");
-                tell(Event::Ended(end));
-            })
-            .context("start the backup worker")?;
-        Ok(Worker { events, wake, cancel, thread: Some(thread) })
+        let worker = skyward_sys::worker::Worker::start("backup", move |teller| {
+            let tell = |event: Event| {
+                teller.tell(event);
+            };
+            let ended = match task {
+                Task::Backup(t) => backup(t, &tell, &stop).map(End::Saved),
+                Task::Restore(t) => restore(t, &tell, &stop).map(|unmade| End::Restored { unmade }),
+            };
+            let end = match ended {
+                Ok(end) => end,
+                Err(e) if e.is::<Cancelled>() => End::Stopped,
+                Err(e) => match e.downcast::<Refusal>() {
+                    Ok(refusal) => End::Refused(refusal),
+                    Err(e) => End::Failed(format!("{e:#}")),
+                },
+            };
+            let said = match &end {
+                End::Saved(folder) => format!("backup saved in {}", folder.display()),
+                End::Restored { unmade } => format!("backup restored, all but {unmade:?}"),
+                End::Stopped => "backup stopped".into(),
+                End::Refused(why) => format!("backup refused: {why}"),
+                End::Failed(why) => format!("backup failed: {why}"),
+            };
+            skyward_sys::kmsg(&said).expect("the kernel log takes a line");
+            tell(Event::Ended(end));
+        })?;
+        Ok(Worker { cancel, worker })
     }
 
+    /// Readable while events wait.
     pub fn fd(&self) -> RawFd {
-        self.wake.as_raw_fd()
+        self.worker.fd()
     }
 
     /// The events since the last call.
     pub fn events(&self) -> Vec<Event> {
-        let mut drain = [0u8; 64];
-        while unsafe { libc::read(self.wake.as_raw_fd(), drain.as_mut_ptr().cast(), drain.len()) } > 0 {}
-        self.events.try_iter().collect()
+        self.worker.events()
     }
 
     /// Ask the work to stop; it does between two chunks, and a restore
     /// only while nothing is written yet.
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Relaxed);
-    }
-}
-
-impl Drop for Worker {
-    /// The screen lets the worker go once its work has ended.
-    fn drop(&mut self) {
-        if let Some(thread) = self.thread.take() {
-            thread.join().expect("the backup worker does not panic");
-        }
     }
 }
 
@@ -268,6 +290,8 @@ enum Source {
     Logical(String),
     /// The data partition's files.
     Data,
+    /// The users' own files in internal storage.
+    Media,
 }
 
 /// A partition by its name among the links the phone gives them.
@@ -321,18 +345,13 @@ fn copy(from: &mut impl Read, to: &mut impl Write, len: u64, cancel: &AtomicBool
 /// with, in hex.
 fn data_key() -> Result<String> {
     let bytes = fs::read(DATA_KEY).with_context(|| format!("read {DATA_KEY}"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hex::encode(bytes))
 }
 
 /// The bytes free where `path` is, or would be made.
 fn free_bytes(path: &Path) -> Result<u64> {
     let there = path.ancestors().find(|p| p.exists()).context("the root is always there")?;
-    let c = std::ffi::CString::new(there.as_os_str().as_bytes()).with_context(|| format!("{} holds a NUL", there.display()))?;
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
-        return Err(io::Error::last_os_error()).with_context(|| format!("look at the room on {}", there.display()));
-    }
-    Ok(st.f_bavail as u64 * st.f_frsize as u64)
+    Ok(mount::space(there).with_context(|| format!("look at the room on {}", there.display()))?.available)
 }
 
 /// The slot's partitions in super are read or written whole only while no
@@ -345,13 +364,14 @@ fn no_update() -> Result<()> {
     Ok(())
 }
 
-fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<(PathBuf, u64)> {
+fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<PathBuf> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-    let [boot, system, data, efs] = t.parts;
+    let [boot, system, data, media, efs] = t.parts;
     if system {
         no_update()?;
     }
-    let skipped = Skipped::new(&t.skipped);
+    let skipped = data_skipped(&t.skipped, FORMAT);
+    let storage_skipped = storage_skipped();
     let mut plan: Vec<(Part, String, Source, u64)> = Vec::new();
     // What the parts' files take uncompressed: the bytes each holds, and
     // the data partition's archive headers.
@@ -379,6 +399,11 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<(P
         plan.push((Part::Data, "data".into(), Source::Data, bytes));
         needed += entries * ENTRY_BYTES;
     }
+    if media {
+        let (bytes, entries) = archive::measure(Path::new(SHARED_STORAGE), &storage_skipped, cancel).context("measure internal storage's files")?;
+        plan.push((Part::Media, "media".into(), Source::Media, bytes));
+        needed += entries * ENTRY_BYTES;
+    }
     if efs {
         for name in &t.efs {
             let device = partition(name);
@@ -398,16 +423,13 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<(P
         mount::remount_writable(at, true)?;
     }
     let folder = t.into.join(&t.stamp);
-    // The files of the data partition left out because this recovery may
-    // not read them, counted to be said at the end.
-    let mut left_out = 0;
     let made = (|| -> Result<()> {
         skyward_files::make_folders(&folder, t.ownership)?;
         let mut items = Vec::new();
         for (k, (part, name, source, size)) in plan.iter().enumerate() {
             let file = match (part, t.compress) {
-                (Part::Data, false) => format!("{name}.tar"),
-                (Part::Data, true) => format!("{name}.tar.lz4"),
+                (Part::Data | Part::Media, false) => format!("{name}.tar"),
+                (Part::Data | Part::Media, true) => format!("{name}.tar.lz4"),
                 (_, false) => format!("{name}.img"),
                 (_, true) => format!("{name}.img.lz4"),
             };
@@ -427,8 +449,12 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<(P
                     copied.with_context(|| format!("back up {name}"))?;
                 }
                 Source::Data => {
-                    left_out = archive::pack(Path::new(DATA), &skipped, &mut writer, cancel, &mut |done| telling.done(done))
+                    archive::pack(Path::new(DATA), &skipped, &mut writer, cancel, &mut |done| telling.done(done))
                         .context("back up the data partition's files")?;
+                }
+                Source::Media => {
+                    archive::pack(Path::new(SHARED_STORAGE), &storage_skipped, &mut writer, cancel, &mut |done| telling.done(done))
+                        .context("back up internal storage's files")?;
                 }
             }
             items.push(Item { part: *part, name: name.clone(), stored: writer.finish()? });
@@ -440,8 +466,16 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<(P
             }
         }
         let data_key = if data { Some(data_key()?) } else { None };
-        let manifest =
-            Manifest { format: FORMAT, device: t.device.clone(), made: t.made, slot: slot.suffix().into(), system: t.system.clone(), data_key, items };
+        let manifest = Manifest {
+            format: FORMAT,
+            device: t.device.clone(),
+            made: t.made,
+            slot: slot.suffix().into(),
+            system: t.system.clone(),
+            android: t.android.clone(),
+            data_key,
+            items,
+        };
         manifest.write(&folder, t.ownership)?;
         unsafe { libc::sync() };
         Ok(())
@@ -461,7 +495,7 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<(P
     } else {
         made?;
     }
-    Ok((folder, left_out))
+    Ok(folder)
 }
 
 /// Read a part back from its files whole and see that it is what was
@@ -525,12 +559,23 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
                 }
             }
             Part::Data => {
-                if manifest.data_key.as_deref() != Some(data_key()?.as_str()) {
-                    return Err(Refusal::DataReset.into());
+                if let (Some(was), Some(now)) = (&manifest.android, &t.android)
+                    && let (Some(backed_up), Some(running)) = (release(was), release(now))
+                    && running < backed_up
+                {
+                    return Err(Refusal::OlderAndroid { was: was.clone(), now: now.clone() }.into());
                 }
             }
+            Part::Media => {}
         }
     }
+    // A data partition made afresh since the backup, as a factory reset
+    // makes it, has another key: the backup's files go into it under the
+    // keys it has now.
+    let afresh = match items.iter().any(|i| i.part == Part::Data) {
+        true => manifest.data_key.as_deref() != Some(data_key()?.as_str()),
+        false => false,
+    };
     tell(Event::Plan(items.iter().map(|i| (i.name.clone(), i.stored.size)).collect()));
     // A damaged backup is not written anywhere.
     for (k, item) in items.iter().enumerate() {
@@ -540,11 +585,7 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     for item in items.iter().filter(|i| matches!(i.part, Part::Boot | Part::Efs)) {
         let device = target(item, slot);
         for point in mount::points_of(skyward_block::devnum(&device)?)? {
-            // One in use still has to be written: it leaves the tree at
-            // once, and what runs from it keeps its pages.
-            if mount::umount(&point).is_err() {
-                mount::umount_detach(&point).with_context(|| format!("{} is in use at {}", device.display(), point.display()))?;
-            }
+            mount::umount(&point).with_context(|| format!("{} is in use at {}", device.display(), point.display()))?;
         }
     }
     if system {
@@ -558,7 +599,6 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     }
     // Once anything is written, the restore goes on to its end.
     let go_on = AtomicBool::new(false);
-    let skipped = Skipped::new(&t.skipped);
     let mut unmade = Vec::new();
     for (k, item) in items.iter().enumerate() {
         match item.part {
@@ -573,22 +613,127 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
                 skyward_vab::unmap_whole(&whole)?;
                 written?;
             }
-            Part::Data => {
+            Part::Data | Part::Media => {
                 let mut telling = Telling::new(tell, k, item.stored.size, false);
                 let read = Cell::new(0);
                 let mut reader = Reader::open(&t.folder, &item.stored);
                 let from = Counted { inner: &mut reader, read: &read };
-                let unpacked = archive::unpack(from, Path::new(DATA), &skipped, &go_on, &mut |_| telling.done(read.get()))
-                    .context("restore the data partition's files")?;
+                let mut progress = |_: u64| telling.done(read.get());
+                let mut gone = match item.part {
+                    Part::Data => restore_data(from, Path::new(DATA), &t.skipped, manifest.format, afresh, &go_on, &mut progress)
+                        .context("restore the data partition's files")?,
+                    _ => restore_storage(from, Path::new(SHARED_STORAGE), &go_on, &mut progress).context("restore internal storage's files")?,
+                };
                 io::copy(&mut reader, &mut io::sink()).context("read the rest of the backup")?;
                 reader.check(&item.stored)?;
-                unmade = unpacked.unmade.iter().map(|u| Path::new(DATA).join(u)).collect();
+                unmade.append(&mut gone);
             }
         }
         skyward_sys::kmsg(&format!("restored {}", item.name))?;
     }
     unsafe { libc::sync() };
     Ok(unmade)
+}
+
+/// The Android a release names, by its number: 17 for "17", 8 for "8.1.0".
+fn release(text: &str) -> Option<u32> {
+    text.split('.').next()?.trim().parse().ok()
+}
+
+/// The users the phone whose data partition is at `data` has: the system
+/// makes each a folder named by the user's number, under a key of the
+/// user's own.
+fn users(data: &Path) -> Result<BTreeSet<u32>> {
+    let folder = data.join(USERS);
+    let mut users = BTreeSet::new();
+    for entry in fs::read_dir(&folder).with_context(|| format!("read {}", folder.display()))? {
+        let entry = entry.with_context(|| format!("read {}", folder.display()))?;
+        let kind = entry.file_type().with_context(|| format!("look at {}", entry.path().display()))?;
+        if let Some(user) = entry.file_name().to_str().and_then(|name| name.parse().ok())
+            && kind.is_dir()
+        {
+            users.insert(user);
+        }
+    }
+    Ok(users)
+}
+
+/// The user that `rel`, from the data partition, is kept for alone outside
+/// the folders a key of that user's own begins in: the system's record of
+/// the user, which is what has it count the user among the phone's, with
+/// the copies it keeps of the record as it writes; the settings it keeps
+/// for them; the certificates they trust; and their apps' profiles.
+fn user_of(rel: &Path) -> Option<u32> {
+    let names: Vec<&str> = rel.components().map(|c| c.as_os_str().to_str().unwrap_or_default()).collect();
+    let name = match names.as_slice() {
+        ["system", "users", name, ..] | ["misc", "user", name, ..] | ["misc", "profiles", "cur", name, ..] => name,
+        _ => return None,
+    };
+    name.split('.').next()?.parse().ok()
+}
+
+/// Make the data partition at `data` hold the files the backup read from
+/// `from` holds of it, in the layout `format`: all but what backups leave
+/// out, which stays as the phone has it, as do the phone's own keys, under
+/// which the backup's files are written. Nothing kept for one user alone is
+/// put back for a user the phone has not got, whose own folders only the
+/// system makes: the system counts as its users those it has a record of.
+/// On a data partition made `afresh` since a backup in the layout before,
+/// which holds nothing of the apps' folders in internal storage, what is in
+/// those folders now goes: it is owned by the apps as the system made
+/// afresh numbered them, and the backup's apps, numbered as they were,
+/// could not open it. Gives the folders of users gone, which are not made.
+fn restore_data(
+    from: impl Read,
+    data: &Path,
+    phone_skipped: &[String],
+    format: u32,
+    afresh: bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
+) -> Result<Vec<PathBuf>> {
+    let users = users(data)?;
+    let skipped = data_skipped(phone_skipped, format).and(move |rel| user_of(rel).is_some_and(|user| !users.contains(&user)));
+    let unpacked = archive::unpack(from, data, &skipped, Others::Removed, cancel, progress)?;
+    if afresh && format == FORMAT_WITHOUT_STORAGE {
+        empty_apps_folders(&data.join(STORAGE))?;
+    }
+    Ok(unpacked.unmade.iter().map(|u| data.join(u)).collect())
+}
+
+/// Put the users' own files the backup read from `from` holds back into
+/// internal storage at `storage`: a file of the same name is the backup's
+/// again, and what the backup does not hold stays. Gives the folders of
+/// users gone, which are not made.
+fn restore_storage(from: impl Read, storage: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<Vec<PathBuf>> {
+    let unpacked = archive::unpack(from, storage, &storage_skipped(), Others::Kept, cancel, progress)?;
+    Ok(unpacked.unmade.iter().map(|u| storage.join(u)).collect())
+}
+
+/// Take away what the apps keep in each user's internal storage under
+/// `storage`, the folders they keep it in staying.
+fn empty_apps_folders(storage: &Path) -> Result<()> {
+    for user in fs::read_dir(storage).with_context(|| format!("read {}", storage.display()))? {
+        let user = user.with_context(|| format!("read {}", storage.display()))?.path();
+        for kind in APPS_KINDS {
+            let folder = user.join(APPS_FOLDER).join(kind);
+            let entries = match fs::read_dir(&folder) {
+                Ok(entries) => entries,
+                Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+                Err(e) => return Err(e).with_context(|| format!("read {}", folder.display())),
+            };
+            for entry in entries {
+                let entry = entry.with_context(|| format!("read {}", folder.display()))?;
+                let kind = entry.file_type().with_context(|| format!("look at {}", entry.path().display()))?;
+                match kind.is_dir() {
+                    true => fs::remove_dir_all(entry.path()),
+                    false => fs::remove_file(entry.path()),
+                }
+                .with_context(|| format!("take away {}", entry.path().display()))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The partition a part of a backup goes back to.
@@ -617,4 +762,220 @@ fn write_image(device: &Path, folder: &Path, stored: &Stored, telling: &mut Tell
     let read = store::digest(back, stored.size, &mut |n| telling.done(stored.size + n)).with_context(|| format!("read {} back", device.display()))?;
     ensure!(read == stored.sha256, "{} reads back different from the backup", device.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skyward_crypto::fscrypt::{self, NAME_BYTES};
+
+    /// A folder for a test, in the folder the users' shared storage is in:
+    /// on the data partition, and encrypted under no key of its own, as
+    /// the data partition's own top is, so a folder in it takes a key the
+    /// way the system's and each user's folders do.
+    fn scratch(test: &str) -> PathBuf {
+        let at = Path::new(SHARED_STORAGE).join(format!("skyward-backup-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&at);
+        fs::create_dir_all(&at).unwrap();
+        at
+    }
+
+    /// The `n`th key of a test, let into the filesystem `root` is on, as
+    /// the kernel names it.
+    fn key(root: &Path, n: u8) -> [u8; NAME_BYTES] {
+        let raw: Vec<u8> = (0..64u8).map(|b| b.wrapping_mul(7) ^ n.wrapping_mul(31) ^ std::process::id() as u8).collect();
+        fscrypt::add_key(root, &raw, false).unwrap()
+    }
+
+    /// Make `folder` and encrypt what it comes to hold under the key the
+    /// kernel names `key`, as a phone encrypts its files: contents with
+    /// AES-256-XTS, names with AES-256-CTS padded to 16 bytes.
+    fn encrypted(folder: &Path, key: &[u8; NAME_BYTES]) {
+        const SET_POLICY: u32 = 0x800c_6613;
+        fs::create_dir_all(folder).unwrap();
+        let mut policy = [0u8; 24];
+        policy[..4].copy_from_slice(&[2, 1, 4, 2]);
+        policy[8..].copy_from_slice(key);
+        let dir = File::open(folder).unwrap();
+        let set = unsafe { libc::ioctl(dir.as_raw_fd(), SET_POLICY as libc::Ioctl, policy.as_ptr()) };
+        assert_eq!(set, 0, "encrypt {}: {}", folder.display(), io::Error::last_os_error());
+    }
+
+    /// Take the key the kernel names `key` out of the filesystem `folder`
+    /// is on; nothing it was used on is open any more.
+    fn remove_key(folder: &Path, key: &[u8; NAME_BYTES]) {
+        const REMOVE_KEY: u32 = 0xc040_6618;
+        const BY_IDENTIFIER: u32 = 2;
+        let mut arg = [0u8; 64];
+        arg[..4].copy_from_slice(&BY_IDENTIFIER.to_ne_bytes());
+        arg[8..8 + NAME_BYTES].copy_from_slice(key);
+        let dir = File::open(folder).unwrap();
+        let removed = unsafe { libc::ioctl(dir.as_raw_fd(), REMOVE_KEY as libc::Ioctl, arg.as_mut_ptr()) };
+        assert_eq!(removed, 0, "remove the key: {}", io::Error::last_os_error());
+        assert_eq!(&arg[40..44], &[0; 4], "no file kept the key in use");
+    }
+
+    fn put(path: &Path, holds: &[u8]) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, holds).unwrap();
+    }
+
+    /// The folders of a data partition at `data` as the system makes them:
+    /// its own under the key `system`, and for each of `users` those a key
+    /// of the user's own begins in, in the folders that hold every user's.
+    fn partition(data: &Path, system: &[u8; NAME_BYTES], users: &[(u32, [u8; NAME_BYTES])]) {
+        for own in ["system", "misc"] {
+            encrypted(&data.join(own), system);
+        }
+        fs::create_dir_all(data.join("unencrypted")).unwrap();
+        for (user, key) in users {
+            for of_every_user in [USERS, STORAGE] {
+                encrypted(&data.join(of_every_user).join(user.to_string()), key);
+            }
+        }
+    }
+
+    fn quiet(_: u64) {}
+
+    #[test]
+    fn on_the_phone_a_backup_goes_back_under_the_keys_of_a_data_partition_made_afresh() {
+        let root = scratch("afresh");
+        let (was, now) = (root.join("was"), root.join("now"));
+        let old_keys = [key(&root, 1), key(&root, 2), key(&root, 3)];
+        let new_keys = [key(&root, 4), key(&root, 5)];
+        // The phone as it was backed up: the owner, and a second user.
+        partition(&was, &old_keys[0], &[(0, old_keys[1]), (10, old_keys[2])]);
+        put(&was.join("unencrypted/ref"), b"the key it had");
+        put(&was.join("system/users/userlist.xml"), b"the users then");
+        put(&was.join("system/locksettings.db"), b"the screen lock then");
+        put(&was.join("system/packages.list"), b"com.example 10123");
+        put(&was.join("misc/vold/user_keys/de/0/encrypted_key"), b"wrapped then");
+        for user in ["0", "10"] {
+            put(&was.join("system/users").join(format!("{user}.xml")), b"a user then");
+            put(&was.join("system/users").join(format!("{user}.xml.reservecopy")), b"a copy of it");
+            put(&was.join("system/users").join(user).join("settings_secure.xml"), b"settings then");
+            put(&was.join("misc/user").join(user).join("cacerts-added/1.0"), b"a certificate");
+            put(&was.join("misc/profiles/cur").join(user).join("com.example/primary.prof"), b"a profile");
+            put(&was.join(USERS).join(user).join("com.example/files/alarm"), b"7:00");
+            put(&was.join(STORAGE).join(user).join("DCIM/Camera/IMG_0001.jpg"), b"a photo");
+            put(&was.join(STORAGE).join(user).join("Android/data/com.example/files/export.txt"), b"exported");
+            put(&was.join(STORAGE).join(user).join("Skyward/backups/20261021-200110/data.tar.000"), b"an older backup");
+        }
+        put(&was.join(STORAGE).join("obb/com.example/main.obb"), b"expansion");
+        let never = AtomicBool::new(false);
+        let (mut data, mut storage) = (Vec::new(), Vec::new());
+        archive::pack(&was, &data_skipped(&[], FORMAT), &mut data, &never, &mut quiet).unwrap();
+        archive::pack(&was.join(STORAGE), &storage_skipped(), &mut storage, &never, &mut quiet).unwrap();
+        // The backup's keys are gone with the data partition it was made
+        // on.
+        fs::remove_dir_all(&was).unwrap();
+        for old in &old_keys {
+            remove_key(&root, old);
+        }
+
+        // The phone since a factory reset, started once: the owner alone.
+        partition(&now, &new_keys[0], &[(0, new_keys[1])]);
+        put(&now.join("unencrypted/ref"), b"the key it has now");
+        put(&now.join("system/users/userlist.xml"), b"the users now");
+        put(&now.join("system/users/0.xml"), b"a user now");
+        put(&now.join("system/locksettings.db"), b"the screen lock now");
+        put(&now.join("system/packages.list"), b"com.fresh 10087");
+        put(&now.join("misc/vold/user_keys/de/0/encrypted_key"), b"wrapped now");
+        put(&now.join(USERS).join("0/com.fresh/files/first"), b"made as it started");
+        put(&now.join(STORAGE).join("0/DCIM/Camera/IMG_0002.jpg"), b"a photo since");
+        put(&now.join(STORAGE).join("0/Android/data/com.fresh/files/first"), b"made as it started");
+        assert_eq!(users(&now).unwrap(), BTreeSet::from([0]));
+
+        let unmade = restore_data(data.as_slice(), &now, &[], FORMAT, true, &never, &mut quiet).unwrap();
+        assert_eq!(unmade, [now.join(STORAGE).join("10"), now.join(USERS).join("10")], "the second user's own folders are not made");
+        let read = |rel: &str| fs::read(now.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        assert_eq!(read("system/users/userlist.xml"), b"the users then");
+        assert_eq!(read("system/users/0.xml"), b"a user then");
+        assert_eq!(read("system/users/0/settings_secure.xml"), b"settings then");
+        assert_eq!(read("system/packages.list"), b"com.example 10123");
+        assert_eq!(read("misc/profiles/cur/0/com.example/primary.prof"), b"a profile");
+        assert_eq!(read("user_de/0/com.example/files/alarm"), b"7:00");
+        assert_eq!(read("media/0/Android/data/com.example/files/export.txt"), b"exported");
+        assert_eq!(read("media/obb/com.example/main.obb"), b"expansion");
+        for kept in [("unencrypted/ref", &b"the key it has now"[..]), ("system/locksettings.db", b"the screen lock now"), ("misc/vold/user_keys/de/0/encrypted_key", b"wrapped now")] {
+            assert_eq!(read(kept.0), kept.1, "the phone's own keys and screen lock stay");
+        }
+        for gone in ["system/users/10.xml", "system/users/10.xml.reservecopy", "system/users/10", "misc/user/10", "misc/profiles/cur/10"] {
+            assert!(!now.join(gone).exists(), "{gone}: the system finds no record of a user whose folders it cannot open");
+        }
+        for swept in ["user_de/0/com.fresh", "media/0/Android/data/com.fresh"] {
+            assert!(!now.join(swept).exists(), "{swept}: an app the backup does not hold goes, with its folder in internal storage");
+        }
+        assert_eq!(read("media/0/DCIM/Camera/IMG_0002.jpg"), b"a photo since", "the user's own files stay");
+        assert!(!now.join("media/0/DCIM/Camera/IMG_0001.jpg").exists(), "and are a part of their own");
+
+        let unmade = restore_storage(storage.as_slice(), &now.join(STORAGE), &never, &mut quiet).unwrap();
+        assert_eq!(unmade, [now.join(STORAGE).join("10")]);
+        assert_eq!(read("media/0/DCIM/Camera/IMG_0001.jpg"), b"a photo");
+        assert_eq!(read("media/0/DCIM/Camera/IMG_0002.jpg"), b"a photo since", "what the backup does not hold stays");
+        assert!(!now.join("media/0/Skyward/backups").exists(), "a backup holds none of the backups");
+        assert_eq!(read("media/0/Android/data/com.example/files/export.txt"), b"exported");
+
+        fs::remove_dir_all(&now).unwrap();
+        for new in &new_keys {
+            remove_key(&root, new);
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn on_the_phone_a_backup_in_the_layout_before_holds_nothing_of_internal_storage() {
+        let root = scratch("before");
+        let (was, same, afresh) = (root.join("was"), root.join("same"), root.join("afresh"));
+        for data in [&was, &same, &afresh] {
+            put(&data.join("system/packages.list"), b"com.example 10123");
+            put(&data.join(USERS).join("0/com.example/files/alarm"), b"7:00");
+            put(&data.join(STORAGE).join("0/DCIM/Camera/IMG_0001.jpg"), b"a photo");
+            for kind in APPS_KINDS {
+                put(&data.join(STORAGE).join("0").join(APPS_FOLDER).join(kind).join("com.example/kept"), b"the app's own");
+            }
+            put(&data.join(STORAGE).join("0/Android/data/.nomedia"), b"");
+        }
+        let never = AtomicBool::new(false);
+        let mut data = Vec::new();
+        archive::pack(&was, &data_skipped(&[], FORMAT_WITHOUT_STORAGE), &mut data, &never, &mut quiet).unwrap();
+        fs::write(same.join(USERS).join("0/com.example/files/alarm"), b"8:30").unwrap();
+
+        // The data partition the backup was made on leaves internal
+        // storage as it is.
+        assert!(restore_data(data.as_slice(), &same, &[], FORMAT_WITHOUT_STORAGE, false, &never, &mut quiet).unwrap().is_empty());
+        assert_eq!(fs::read(same.join(USERS).join("0/com.example/files/alarm")).unwrap(), b"7:00");
+        for kind in APPS_KINDS {
+            assert_eq!(fs::read(same.join(STORAGE).join("0/Android").join(kind).join("com.example/kept")).unwrap(), b"the app's own");
+        }
+
+        // One made afresh has the apps' folders emptied, the folders that
+        // hold them and the user's own files staying.
+        assert!(restore_data(data.as_slice(), &afresh, &[], FORMAT_WITHOUT_STORAGE, true, &never, &mut quiet).unwrap().is_empty());
+        for kind in APPS_KINDS {
+            let folder = afresh.join(STORAGE).join("0/Android").join(kind);
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 0, "{}", folder.display());
+        }
+        assert_eq!(fs::read(afresh.join(STORAGE).join("0/DCIM/Camera/IMG_0001.jpg")).unwrap(), b"a photo");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn on_the_phone_what_is_kept_for_one_user_alone_is_told_by_where_it_is() {
+        for (rel, user) in [
+            ("system/users/10.xml", Some(10)),
+            ("system/users/10.xml.reservecopy", Some(10)),
+            ("system/users/999/settings_secure.xml", Some(999)),
+            ("system/users/0", Some(0)),
+            ("misc/user/10/cacerts-added/1.0", Some(10)),
+            ("misc/profiles/cur/10/com.example/primary.prof", Some(10)),
+            ("system/users/userlist.xml", None),
+            ("system/users", None),
+            ("misc/profiles/ref/com.example/primary.prof", None),
+            ("user_de/10/com.example", None),
+        ] {
+            assert_eq!(user_of(Path::new(rel)), user, "{rel}");
+        }
+        assert_eq!((release("17"), release("8.1.0"), release("Baklava")), (Some(17), Some(8), None));
+    }
 }

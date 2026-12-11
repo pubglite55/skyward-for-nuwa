@@ -8,8 +8,9 @@ use anyhow::{Context, Result};
 use skyward_config::Service;
 use skyward_programs::naming::{self, Does};
 use skyward_programs::phone::{self, Partition, Phone, PARTITIONS};
-use skyward_programs::secure::{self, Step};
-use std::path::Path;
+use skyward_programs::secure::{self, Driver, Step};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// What the partitions of an installed system say that the recovery acts
 /// on.
@@ -30,14 +31,15 @@ pub struct Found {
 /// recovery names it first, as the phone's scripts have init name it, and
 /// reads the partitions as the phone so named.
 ///
-/// `libraries` is a directory of shared libraries a program run for that
-/// may need, searched after whatever it names itself.
+/// `libraries` is where the libraries the phone's partitions were built
+/// against are opened, on a phone that carries them as a bundle of their
+/// own: each of its programs is given the folder among its own.
 pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found> {
-    let mut phone = read(slot)?;
+    let mut phone = read(slot, libraries)?;
     let unnamed = naming::steps(&phone)?;
     if !unnamed.is_empty() {
-        name(&unnamed, libraries)?;
-        phone = read(slot)?;
+        name(&unnamed)?;
+        phone = read(slot, libraries)?;
     }
     Ok(Found { described: phone.told_of(), steps: secure::steps(&phone) })
 }
@@ -45,8 +47,9 @@ pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found>
 /// The phone as the partitions of the slot's installed system describe it,
 /// read with the properties its init has as it reads them: the
 /// bootloader's, with those the recovery has set beside them as the
-/// phone's init sets them, and the installed build's.
-fn read(slot: skyward_vab::Slot) -> Result<Phone> {
+/// phone's init sets them, and the installed build's. `libraries` is as
+/// [`found`] takes it.
+fn read(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Phone> {
     let properties = skyward_info::installed_props(slot)?;
     let mounted = skyward_vab::mounted_partitions(slot)?;
     let mut partitions = Vec::new();
@@ -55,7 +58,7 @@ fn read(slot: skyward_vab::Slot) -> Result<Phone> {
         let partition = mounted.iter().find(|m| m.partition == named).with_context(|| format!("{named} is not mounted"))?;
         partitions.push(Partition::mounted(name, &partition.mount_point));
     }
-    Phone::read(partitions, properties)
+    Phone::read(partitions, properties, libraries)
 }
 
 /// Do what the phone's init does to name the builds its partitions
@@ -63,11 +66,11 @@ fn read(slot: skyward_vab::Slot) -> Result<Phone> {
 /// value as the properties stand by then, the programs having set theirs.
 /// Init goes on however a program ends, and a property whose value names
 /// one nobody has set stays unset, as init leaves it.
-fn name(does: &[Does], libraries: Option<&Path>) -> Result<()> {
+fn name(does: &[Does]) -> Result<()> {
     for one in does {
         match one {
             Does::Run(program) => {
-                let status = crate::services::once(program, libraries)?;
+                let status = crate::services::once(program)?;
                 skyward_sys::kmsg(&format!("ran {} {}, which ended: {status}", program.service.path, program.service.args.join(" ")))?;
             }
             Does::Set { name, value } => match phone::expand(value, skyward_sys::prop) {
@@ -92,50 +95,59 @@ pub fn serves_elements(steps: &[Step]) -> bool {
     steps.contains(&Step::ServeElements)
 }
 
-/// Do `steps` in order: start each program and wait until it is ready,
-/// and serve the secure element service where it stands among them, which
-/// is after the secure elements' own services have registered and before
-/// the weaver that reaches its secure element through it starts.
-///
-/// `libraries` is a directory of shared libraries every program may need,
-/// searched after whatever it names itself.
-///
-/// A step that cannot be taken does not end the ones after it: a phone
-/// whose system names a program it does not have, or keeps it somewhere
-/// this system's scripts do not say, still has the rest of the chain to
-/// open its data with. The first reason a step was missed is given once
-/// every step has been tried.
-pub fn start(steps: &[Step], libraries: Option<&Path>) -> Result<()> {
-    let mut first: Option<anyhow::Error> = None;
-    for step in steps {
-        let taken = match step {
-            Step::Start(program) => crate::services::start(std::slice::from_ref(program.as_ref()), libraries),
-            Step::ServeElements => serve_the_elements(),
-        };
-        if let Err(e) = taken {
-            let _ = skyward_sys::kmsg(&format!("a step of the key service is left out: {e:#}"));
-            first.get_or_insert(e);
-        }
+/// How long a driver may take to have its node made once its module is
+/// loaded: it makes its device as it takes its chip up, and ueventd makes
+/// the node once the kernel has told it of the device.
+const NODE_MADE: Duration = Duration::from_secs(5);
+
+/// Load the module of `driver` from the first of the `modules` folders
+/// that has it, wait for the node it makes, and give the node the owner
+/// and permissions the phone's own rules give it, which the secure
+/// element's service opens it by.
+fn drive(driver: &Driver, modules: &[PathBuf]) -> Result<()> {
+    for path in skyward_modules::load(modules, &[driver.module.to_string()])? {
+        skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
     }
-    match first {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    skyward_sys::wait_file(Path::new(driver.node), NODE_MADE).with_context(|| format!("wait for the node {} makes", driver.module))?;
+    skyward_sys::ueventd::apply_to(driver.node)?;
+    skyward_sys::kmsg(&format!("{} is given the owner its phone describes", driver.node))
 }
 
-/// Serve the secure element service, and say which elements read it.
-fn serve_the_elements() -> Result<()> {
-    let readers = skyward_omapi::start()?;
-    skyward_sys::kmsg(&format!("{} is served, with a reader for each of {} secure elements: {}", skyward_omapi::SERVICE, readers.len(), readers.join(", ")))
+/// Do `steps` in order: start each program and wait until it is ready,
+/// load the driver of the chip a secure element is in where one stands
+/// among them, from the `modules` folders, and serve the secure element
+/// service where it stands among them, which is after the secure elements'
+/// own services have registered and before the weaver that reaches its
+/// secure element through it starts. Each program names every folder its
+/// libraries are looked for in.
+pub fn start(steps: &[Step], modules: &[PathBuf]) -> Result<()> {
+    for step in steps {
+        match step {
+            Step::Start(program) => crate::services::start(std::slice::from_ref(program.as_ref()), None)?,
+            Step::Drive(driver) => drive(driver, modules)?,
+            Step::ServeElements => {
+                let readers = skyward_omapi::start()?;
+                skyward_sys::kmsg(&format!("{} is served, with a reader for each of {} secure elements: {}", skyward_omapi::SERVICE, readers.len(), readers.join(", ")))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// What `steps` are, a line each, as the `keys` command prints them.
 pub fn describe(steps: &[Step]) -> Vec<String> {
     let mut lines = Vec::new();
     for step in steps {
-        let Step::Start(program) = step else {
-            lines.push(format!("serve {}", skyward_omapi::SERVICE));
-            continue;
+        let program = match step {
+            Step::Start(program) => program,
+            Step::Drive(driver) => {
+                lines.push(format!("load {}, which makes {}", driver.module, driver.node));
+                continue;
+            }
+            Step::ServeElements => {
+                lines.push(format!("serve {}", skyward_omapi::SERVICE));
+                continue;
+            }
         };
         let s = &program.service;
         let mut line = format!("start {}", s.path);

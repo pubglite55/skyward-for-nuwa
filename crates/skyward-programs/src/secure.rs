@@ -8,6 +8,7 @@ use crate::phone::{Happens, Phone};
 use crate::script::{Program, Socket};
 use anyhow::{bail, ensure, Context, Result};
 use skyward_config::Service;
+use std::path::Path;
 
 /// The key service, and the packages whose services it serves besides: it
 /// is one program behind them all.
@@ -46,14 +47,28 @@ enum Through {
     Own(&'static str),
 }
 
+/// The driver of the chip a secure element is in: the kernel module it is,
+/// which the phone loads as it boots and a recovery leaves out, and the
+/// device node it makes, which the secure element's own service opens as
+/// the account the phone's rules for its nodes give it to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Driver {
+    pub module: &'static str,
+    pub node: &'static str,
+}
+
+/// The driver of NXP's NFC controller, which NXP's secure element is in.
+const NXP_CONTROLLER: Driver = Driver { module: "nxp-nci", node: "/dev/nq-nci" };
+
 /// The makes of weaver, each by what the name of its program ends in, the
-/// longer endings first: Thales' and NXP's go through Android's secure
+/// longer endings first, with the driver its secure element takes where a
+/// recovery has to load one: Thales' and NXP's go through Android's secure
 /// element service, and Goodix's, whose program is named after no maker,
 /// through Goodix's own.
-const WEAVERS: [(&str, Through); 3] = [
-    (".thales", Through::ElementService),
-    (".nxp-qti", Through::ElementService),
-    ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse")),
+const WEAVERS: [(&str, Through, Option<Driver>); 3] = [
+    (".thales", Through::ElementService, None),
+    (".nxp-qti", Through::ElementService, Some(NXP_CONTROLLER)),
+    ("weaver-service", Through::Own("vendor.goodix.hardware.secure_element_aidl.IGdxEse"), None),
 ];
 
 /// Qualcomm's programs between Android and the secure world, by the names
@@ -73,22 +88,35 @@ const HARDWARE_DIRECTORY_READY: &str = "hwservicemanager.ready";
 /// the program is on: the recovery's own come before the vendor
 /// partition's, which carries its own copies of the lowest of them, and a
 /// program loading those would not be understood by the recovery's service
-/// directory; the installed system's come last, for the few a program on
-/// the odm partition asks for that neither has. The directory for hardware
-/// services is the installed system's own program and runs on its
-/// libraries alone.
-const VENDOR_LIBRARIES: [&str; 2] = ["/system/lib64", "/vendor/lib64"];
-const ODM_LIBRARIES: [&str; 5] = ["/system/lib64", "/vendor/lib64", "/odm/lib64", "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap"];
+/// directory; with the vendor partition's comes its folder of hardware
+/// libraries, where Android has a program on either partition look too.
+/// The directory for hardware services is the installed system's own
+/// program and runs on its libraries alone.
+const VENDOR_LIBRARIES: [&str; 3] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"];
+const ODM_LIBRARIES: [&str; 4] = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw", "/odm/lib64"];
 const SYSTEM_LIBRARIES: [&str; 3] = ["/mnt/system/system/lib64/bootstrap", "/mnt/system/system/lib64", "/mnt/system_ext/lib64"];
 
-/// The folders the program a script names `path` finds its libraries in.
-pub(crate) fn libraries_of(path: &str) -> Vec<String> {
-    let libraries: &[&str] = match path.split('/').nth(1) {
-        Some("vendor") => &VENDOR_LIBRARIES,
-        Some("odm") => &ODM_LIBRARIES,
-        _ => &SYSTEM_LIBRARIES,
+/// The installed system's folders, where a program on the vendor or the
+/// odm partition finds the few libraries it asks for that none of its own
+/// folders has: the ones Android lets such a program share with the
+/// system, which a recovery may not carry.
+const SHARED_LIBRARIES: [&str; 2] = ["/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap"];
+
+/// The folders the program a script names `path` finds its libraries in,
+/// in the order they are looked in: those of its partition, then `bundle`,
+/// where a recovery has opened the libraries the phone's partitions were
+/// built against, then, for a program on the vendor or the odm partition,
+/// the installed system's. The bundle comes before those: the installed
+/// system carries libraries under the names of the bundle's, built for its
+/// own programs.
+pub(crate) fn libraries_of(path: &str, bundle: Option<&Path>) -> Vec<String> {
+    let (own, shared): (&[&str], &[&str]) = match path.split('/').nth(1) {
+        Some("vendor") => (&VENDOR_LIBRARIES, &SHARED_LIBRARIES),
+        Some("odm") => (&ODM_LIBRARIES, &SHARED_LIBRARIES),
+        _ => (&SYSTEM_LIBRARIES, &[]),
     };
-    libraries.iter().map(|l| l.to_string()).collect()
+    let bundle = bundle.map(|dir| dir.to_string_lossy().into_owned());
+    own.iter().map(|l| l.to_string()).chain(bundle).chain(shared.iter().map(|l| l.to_string())).collect()
 }
 
 /// A program to start, with what init gives it that a recovery has to
@@ -116,6 +144,9 @@ impl From<Service> for Started {
 pub enum Step {
     /// Start a program of the phone's and wait until it is ready.
     Start(Box<Started>),
+    /// Load the driver of the chip a secure element is in, and give the
+    /// node it makes to whom the phone's own rules give it.
+    Drive(Driver),
     /// Serve Android's secure element service, with a reader for each
     /// secure element whose own service has registered by then.
     ServeElements,
@@ -132,9 +163,10 @@ enum Ready {
 /// What to do, in order: start the listeners and the openers of the secure
 /// world, the key service, the directory for hardware services where the
 /// phone has services of the older kind, and the credential service; on a
-/// phone with a weaver, start what the weaver reaches its secure element
-/// through, serving Android's secure element service where that is what it
-/// goes through, and the weaver; and start the boot control.
+/// phone with a weaver, load the driver its secure element takes, start
+/// what the weaver reaches its secure element through, serving Android's
+/// secure element service where that is what it goes through, and the
+/// weaver; and start the boot control.
 pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
     let mut out = Vec::new();
     let start = |out: &mut Vec<Step>, started: Started| out.push(Step::Start(Box::new(started)));
@@ -214,18 +246,20 @@ pub fn programs(steps: &[Step]) -> Vec<&Started> {
         .iter()
         .filter_map(|step| match step {
             Step::Start(started) => Some(started.as_ref()),
-            Step::ServeElements => None,
+            Step::Drive(_) | Step::ServeElements => None,
         })
         .collect()
 }
 
-/// What starting the weaver takes: what it reaches its secure element
-/// through, and then the weaver itself.
+/// What starting the weaver takes: the driver of the chip its secure
+/// element is in, what it reaches the secure element through, and then the
+/// weaver itself.
 fn weaver(phone: &Phone) -> Result<Vec<Step>> {
     let mut out = Vec::new();
     let program = behind(phone, "the weaver", WEAVER, |file| file.contains("weaver-service"))?;
     let file = file_name(program);
-    let (_, through) = WEAVERS.iter().find(|(ending, _)| file.ends_with(ending)).with_context(|| format!("{} is a weaver of a make the recovery does not know", program.path))?;
+    let (_, through, driver) = WEAVERS.iter().find(|(ending, ..)| file.ends_with(ending)).with_context(|| format!("{} is a weaver of a make the recovery does not know", program.path))?;
+    out.extend(driver.map(Step::Drive));
     match through {
         Through::Own(interface) => {
             let own = phone
@@ -373,7 +407,7 @@ fn started(phone: &Phone, program: &Program, ready: Ready, registers: Vec<String
     let service = Service {
         path: phone.started_from(&program.path),
         args: program.args.clone(),
-        libraries: libraries_of(&program.path),
+        libraries: libraries_of(&program.path, phone.bundle.as_deref()),
         oneshot: false,
         ready_property,
         ready_service,

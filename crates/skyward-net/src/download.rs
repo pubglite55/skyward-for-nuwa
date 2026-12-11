@@ -18,9 +18,6 @@ const CHUNK: usize = 1 << 20;
 pub enum Sum {
     Md5(String),
     Sha256(String),
-    /// An address that says no digest, as a link typed by hand does not:
-    /// what comes is taken as it is.
-    None,
 }
 
 /// Where a package is downloaded to until it is whole and checked.
@@ -28,75 +25,6 @@ pub fn partial(path: &Path) -> PathBuf {
     let mut name = path.file_name().expect("a package has a name").to_os_string();
     name.push(".part");
     path.with_file_name(name)
-}
-
-/// The name a link's file goes by: what its address ends with, its percent
-/// signs read, and a name of its own where the address ends with none.
-pub fn name_from(url: &str) -> String {
-    let path = url.split(['?', '#']).next().unwrap_or("");
-    // What follows the host: an address that ends at the host, or at a
-    // slash that closes a folder, names no file.
-    let after_host = match path.split_once("://") {
-        Some((_, rest)) => rest.find('/').map_or("", |at| &rest[at + 1..]),
-        None => path,
-    };
-    if after_host.is_empty() || after_host.ends_with('/') {
-        return "download.bin".to_string();
-    }
-    let last = after_host.rsplit('/').next().unwrap_or("");
-    let name: String = percent_decode(last).chars().filter(|c| *c != '/' && *c != '\\' && !c.is_control()).collect();
-    match name.as_str() {
-        "" | "." | ".." => "download.bin".to_string(),
-        _ => name,
-    }
-}
-
-/// A name in `dir` no file has yet: the one asked for where it is free, and
-/// the same with a number after it otherwise.
-pub fn free_name(dir: &Path, name: &str) -> String {
-    if !dir.join(name).exists() {
-        return name.to_string();
-    }
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
-        _ => (name, String::new()),
-    };
-    for n in 2..1000 {
-        let candidate = format!("{stem} ({n}){extension}");
-        if !dir.join(&candidate).exists() {
-            return candidate;
-        }
-    }
-    format!("{stem} ({}){extension}", std::process::id())
-}
-
-/// What a percent-encoded part of an address says. A plus stays a plus:
-/// it stands for a space in a query, and for itself in a file's name.
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(high), Some(low)) = (hex_digit(bytes[i + 1]), hex_digit(bytes[i + 2])) {
-                out.push(high * 16 + low);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// How far a download has come.
@@ -163,16 +91,6 @@ impl std::fmt::Display for NoRoom {
 
 impl std::error::Error for NoRoom {}
 
-/// The bytes free for anyone to write in the filesystem `dir` is on.
-pub fn free(dir: &Path) -> Result<u64> {
-    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).context("a path with a NUL")?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
-        return Err(std::io::Error::last_os_error()).with_context(|| format!("read the free space of {}", dir.display()));
-    }
-    Ok(s.f_bavail as u64 * s.f_frsize as u64)
-}
-
 /// The digest, by `D`, of what `file` holds, read from its start.
 fn hash_of<D: Digest>(file: &mut File, total: u64, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<D> {
     let mut hash = D::new();
@@ -192,24 +110,19 @@ fn hash_of<D: Digest>(file: &mut File, total: u64, stop: &AtomicBool, progress: 
     }
 }
 
-fn hex(digest: &[u8]) -> String {
-    digest.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// Download `url` to `path`, carrying on from what an earlier download
 /// left, and give it its name once it has the digest `sum`. A part as long
 /// as the package is only checked; a server that will not send from the
 /// middle sends it all again.
 pub fn fetch(agent: &ureq::Agent, url: &str, path: &Path, sum: &Sum, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     match sum {
-        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, Some(hex), stop, progress),
-        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, Some(hex), stop, progress),
-        Sum::None => fetch_as::<Sha256>(agent, url, path, None, stop, progress),
+        Sum::Md5(hex) => fetch_as::<Md5>(agent, url, path, hex, stop, progress),
+        Sum::Sha256(hex) => fetch_as::<Sha256>(agent, url, path, hex, stop, progress),
     }
 }
 
-/// [`fetch`], with the digest by `D` in hex where one is checked.
-fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: Option<&str>, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
+/// [`fetch`], with the digest by `D` in hex.
+fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: &str, stop: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let part = partial(path);
     let dir = path.parent().context("a package's path is in a folder")?;
     fs::create_dir_all(dir).with_context(|| format!("make {}", dir.display()))?;
@@ -225,16 +138,11 @@ fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: Option<
         file.set_len(0).with_context(|| format!("empty {}", part.display()))?;
         have = 0;
     }
-    let room = free(dir)?;
+    let room = skyward_block::mount::space(dir).with_context(|| format!("read the free space of {}", dir.display()))?.available;
     if total - have > room {
         bail!(NoRoom { needed: total - have, free: room });
     }
-    // What an earlier download left is read for its digest only where a
-    // digest is checked.
-    let mut hash = match sum {
-        Some(_) => Some(hash_of::<D>(&mut file, have, stop, progress)?),
-        None => None,
-    };
+    let mut hash = hash_of::<D>(&mut file, have, stop, progress)?;
     if have < total {
         let mut asked = agent.get(url);
         if have > 0 {
@@ -247,9 +155,7 @@ fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: Option<
                 if have > 0 {
                     file.set_len(0).with_context(|| format!("empty {}", part.display()))?;
                     have = 0;
-                    if hash.is_some() {
-                        hash = Some(D::new());
-                    }
+                    hash = D::new();
                 }
             }
             status => bail!(Refused(status)),
@@ -268,21 +174,16 @@ fn fetch_as<D: Digest>(agent: &ureq::Agent, url: &str, path: &Path, sum: Option<
             }
             let n = n.min((total - done) as usize);
             file.write_all(&buf[..n]).with_context(|| format!("write {}", part.display()))?;
-            if let Some(hash) = hash.as_mut() {
-                hash.update(&buf[..n]);
-            }
+            hash.update(&buf[..n]);
             done += n as u64;
             progress(Progress::Downloading { done, total });
         }
         file.sync_all().with_context(|| format!("write {} through", part.display()))?;
     }
-    if let Some(sum) = sum {
-        let got = hex(&hash.expect("a digest is kept where one is checked").finalize());
-        if got != sum.to_lowercase() {
-            drop(file);
-            fs::remove_file(&part).with_context(|| format!("delete {}", part.display()))?;
-            bail!(Damaged);
-        }
+    if hex::encode(hash.finalize()) != sum.to_lowercase() {
+        drop(file);
+        fs::remove_file(&part).with_context(|| format!("delete {}", part.display()))?;
+        bail!(Damaged);
     }
     fs::rename(&part, path).with_context(|| format!("name {} {}", part.display(), path.display()))
 }
@@ -302,32 +203,6 @@ mod tests {
     }
 
     #[test]
-    fn a_link_names_its_file_by_what_it_ends_with() {
-        assert_eq!(name_from("https://a.example/rom/lineage.zip"), "lineage.zip");
-        assert_eq!(name_from("https://a.example/rom/a%20b.zip?token=1"), "a b.zip", "the query stays out of the name");
-        assert_eq!(name_from("https://a.example/rom/a+b.zip"), "a+b.zip", "a plus is a plus in a name");
-        assert_eq!(name_from("https://a.example/rom/"), "download.bin", "an address ending with a slash names nothing");
-        assert_eq!(name_from("https://a.example"), "download.bin");
-        assert_eq!(name_from("https://a.example/rom/.."), "download.bin");
-    }
-
-    #[test]
-    fn a_name_taken_takes_a_number() {
-        let dir = std::env::temp_dir().join(format!("skyward-net-name-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        assert_eq!(free_name(&dir, "a.zip"), "a.zip");
-        fs::write(dir.join("a.zip"), b"x").unwrap();
-        assert_eq!(free_name(&dir, "a.zip"), "a (2).zip");
-        fs::write(dir.join("a (2).zip"), b"x").unwrap();
-        assert_eq!(free_name(&dir, "a.zip"), "a (3).zip");
-        assert_eq!(free_name(&dir, "README"), "README", "a name with no ending of its own still goes in");
-        fs::write(dir.join("README"), b"x").unwrap();
-        assert_eq!(free_name(&dir, "README"), "README (2)");
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn what_is_there_is_read_for_its_digest() {
         let dir = std::env::temp_dir().join(format!("skyward-net-hash-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -335,18 +210,12 @@ mod tests {
         fs::write(&path, vec![7u8; CHUNK + 5]).unwrap();
         let mut seen = Vec::new();
         let hash = hash_of::<Md5>(&mut File::open(&path).unwrap(), (CHUNK + 5) as u64, &AtomicBool::new(false), &mut |p| seen.push(p)).unwrap();
-        assert_eq!(hex(&hash.finalize()), hex(&Md5::digest(vec![7u8; CHUNK + 5])));
+        assert_eq!(hash.finalize(), Md5::digest(vec![7u8; CHUNK + 5]));
         assert_eq!(seen.last(), Some(&Progress::Checking { done: (CHUNK + 5) as u64, total: (CHUNK + 5) as u64 }));
         let hash = hash_of::<Sha256>(&mut File::open(&path).unwrap(), (CHUNK + 5) as u64, &AtomicBool::new(false), &mut |_| {}).unwrap();
-        assert_eq!(hex(&hash.finalize()), hex(&Sha256::digest(vec![7u8; CHUNK + 5])));
+        assert_eq!(hash.finalize(), Sha256::digest(vec![7u8; CHUNK + 5]));
         let stopped = hash_of::<Md5>(&mut File::open(&path).unwrap(), 1, &AtomicBool::new(true), &mut |_| {});
         assert!(stopped.unwrap_err().is::<crate::Stopped>());
         fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn free_space_is_read_from_the_filesystem() {
-        assert!(free(&std::env::temp_dir()).unwrap() > 0);
-        assert!(free(Path::new("/no/such/folder")).is_err());
     }
 }
