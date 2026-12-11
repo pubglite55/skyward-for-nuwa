@@ -552,6 +552,22 @@ failed = "Couldn't turn on file transfer: {why}"
 left_on = "Couldn't turn off file transfer: {why}"
 stopped = "File transfer stopped: {why}"
 
+[wireless]
+# What the page of the same name says while its switch is off.
+off = "When on, a device on the same network opens the address given here in a browser to see, take and put files in internal storage."
+# Under the address, in its row.
+open = "Open it in a browser"
+# The row that counts the requests the page answered.
+answered = "Answered"
+# Under the switch, while the data partition is not open.
+waiting = "Waiting for the data partition to open: it starts on its own once it does."
+# Under the address, while the phone has no address.
+no_address = "The phone has no address yet: join a network in Settings, and the address shows here."
+# The last line, while it is on.
+on = "Any device on the network can open it, and put files there too. It goes when the switch is turned off."
+# What the page is told, in a toast, when the server does not start.
+failed = "Couldn't start wireless transfer: {why}"
+
 [update]
 merge_failed = "Couldn't merge the update: {why}"
 # Beside an entry whose page has found a newer version.
@@ -657,6 +673,7 @@ screen_timeout = "Screen timeout"
 update = "System update"
 skyward_update = "Skyward update"
 files = "File manager"
+wireless = "Wireless transfer"
 terminal = "Terminal"
 language = "Language"
 time_zone = "Time zone"
@@ -762,6 +779,12 @@ total_unmounted = "{total} in all · data partition not mounted"
 kept_stale = "The password kept no longer works. Enter it again."
 data_partition = "Decrypt the data partition"
 reading_lock = "Reading the screen lock"
+# The steps an opening goes through, in the order it takes them.
+stage_opening = "Opening the partition"
+stage_shared = "Installing the shared keys"
+stage_users = "Reading the users' keys"
+stage_services = "Registering the system services"
+stage_finishing = "Finishing"
 decrypted = "The data partition is decrypted"
 see_files = "You can see the phone's files in File manager"
 failed = "Couldn't open the data partition"
@@ -999,6 +1022,7 @@ in_specs = "Settings > About phone > All specs"
 # names every language borrows, such as adb and ota, are given here alone.
 [search.keys]
 remember = "remember password lock"
+wireless = "wireless transfer network browser"
 wlan = "wifi wlan"
 dual_boot = "dualboot multiboot linux"
 install = "install"

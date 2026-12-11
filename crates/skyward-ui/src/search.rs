@@ -58,6 +58,7 @@ pub const ENTRIES: &[Entry] = &[
     entry(page::WIPE, HOME, Screen::Wipe, keys::WIPE),
     entry(ADVANCED, HOME, Screen::Advanced, keys::ADVANCED),
     entry(page::FILES, ADVANCED, Screen::Files, keys::FILES),
+    entry(page::WIRELESS, ADVANCED, Screen::Wireless, keys::WIRELESS),
     entry(page::TERMINAL, ADVANCED, Screen::Terminal, keys::TERMINAL),
     entry(page::RELABEL, ADVANCED, Screen::Relabel, keys::RELABEL),
     entry(page::FILESYSTEMS, ADVANCED, Screen::Filesystems, keys::FILESYSTEMS),

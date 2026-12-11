@@ -483,6 +483,15 @@ failed = "Не вдалося ввімкнути передавання файл
 left_on = "Не вдалося вимкнути передавання файлів: {why}"
 stopped = "Передавання файлів зупинено: {why}"
 
+[wireless]
+off = "Коли ввімкнено, пристрій у тій самій мережі відкриває в браузері вказану тут адресу, щоб переглядати, забирати й класти файли у внутрішню пам'ять."
+open = "Відкрити в браузері"
+answered = "Відповідей"
+waiting = "Очікування відкриття розділу data: передача почнеться сама, щойно він відкриється."
+no_address = "У телефона ще немає адреси: підключіть мережу в налаштуваннях, і адреса з'явиться тут."
+on = "Будь-який пристрій у мережі може її відкрити й покласти файли. Вона зникає, коли вимикач вимкнено."
+failed = "Не вдалося запустити бездротову передачу: {why}"
+
 [update]
 merge_failed = "Не вдалося об’єднати оновлення: {why}"
 new_version = "Нова версія"
@@ -586,6 +595,7 @@ screen_timeout = "Час вимкнення екрана"
 update = "Оновлення системи"
 skyward_update = "Оновлення Skyward"
 files = "Файловий менеджер"
+wireless = "Передача мережею"
 terminal = "Термінал"
 language = "Мова"
 time_zone = "Часовий пояс"
@@ -685,6 +695,11 @@ total_unmounted = "Усього {total} · розділ data не змонтов
 kept_stale = "Збережений пароль більше не підходить. Введіть його знову."
 data_partition = "Розшифрувати розділ data"
 reading_lock = "Визначення типу блокування екрана"
+stage_opening = "Відкриття розділу"
+stage_shared = "Установлення спільних ключів"
+stage_users = "Читання ключів користувачів"
+stage_services = "Реєстрація системних служб"
+stage_finishing = "Завершення"
 decrypted = "Розділ data розшифровано"
 see_files = "Перегляньте файли телефона у файловому менеджері"
 failed = "Не вдалося відкрити розділ data"
@@ -892,6 +907,7 @@ in_specs = "Налаштування > Про телефон > Усі харак
 
 [search.keys]
 remember = "zapamjataj parol"
+wireless = "bezdrotove peredacha merezha brauzer"
 wlan = "merezha vaifai internet bezdrotova"
 dual_boot = "dvi systemy druha podviine zavantazhennia"
 install = "vstanovlennia vstanovyty proshyvka proshyty"

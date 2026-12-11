@@ -19,6 +19,7 @@ use skyward_block::fsck::Checked;
 use skyward_block::fstab::Entry;
 use skyward_block::{dm, mount};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Where the data partition is mounted, and the name its decrypted form is
 /// given among the device-mapper's devices.
@@ -33,6 +34,28 @@ pub const SDCARD: &str = "/sdcard";
 
 /// The phone's owner, the first of its users.
 const OWNER: u32 = 0;
+
+/// How far an opening has come, for the page that waits on it: the number
+/// of the steps below it has taken.
+static STEP: AtomicU8 = AtomicU8::new(0);
+
+/// The steps an opening goes through, from the partition being opened to
+/// the users' own files being let in.
+const STEPS: u8 = 5;
+
+/// Zero the steps for a job about to start.
+pub fn restart() {
+    STEP.store(0, Ordering::Relaxed);
+}
+
+/// How far the opening has come, from 0 to 1, 1 being its end.
+pub fn progress() -> f32 {
+    f32::from(STEP.load(Ordering::Relaxed)) / f32::from(STEPS)
+}
+
+fn at(step: u8) {
+    STEP.store(step, Ordering::Relaxed);
+}
 
 /// Where the phone keeps the key for the filesystem an entry describes, as
 /// this fork's phone names it: a table that names no directory keeps it
@@ -233,11 +256,13 @@ pub struct Opening {
 /// `keys` is the phone's key service, which a partition the phone's table
 /// has encrypted in neither way is opened without.
 pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
+    at(1);
     let entries = table()?;
     let mounted = match mount::is_mount_point(Path::new(MOUNT))? {
         true => None,
         false => Some(open(keys, &entries)?),
     };
+    at(2);
     // A phone whose table has no file of the partition encrypted reads
     // every name and every file as it is: there is no key to let in, and
     // nobody's own files stay closed. The owner's shared storage shows
@@ -247,10 +272,12 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
         if Path::new(SHARED_STORAGE).join(OWNER.to_string()).is_dir() {
             show_owner_storage()?;
         }
+        at(5);
         return Ok(Opening { mounted, closed: Vec::new() });
     }
     let service = key_service(keys)?;
     open_shared(service)?;
+    at(3);
     let mut closed = Vec::new();
     let mut owner = Note::default();
     for user in open_users(service)? {
@@ -265,19 +292,26 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
             Some(lock) => closed.push(Closed { user, lock: lock.kind, made_up: made_up(user, &protector.id), why: None }),
         }
     }
-    Ok(Opening { mounted, closed: open_made_up(service, closed, &owner) })
+    at(4);
+    let closed = open_made_up(service, closed, &owner);
+    at(5);
+    Ok(Opening { mounted, closed })
 }
 
 /// Open the own files of `user` with what they typed at their screen lock
 /// and, where `user` is the owner, of each of `closed` whose credential
 /// the phone made up behind theirs; give those still closed.
 pub fn unlock(service: &KeyMint, closed: &[Closed], user: u32, credential: &[u8]) -> Result<Vec<Closed>> {
+    at(1);
     let note = open_user_files(service, user, Some(credential), None)?;
+    at(3);
     let rest = closed.iter().filter(|c| c.user != user).cloned().collect();
-    Ok(match user == OWNER {
+    let left = match user == OWNER {
         true => open_made_up(service, rest, &note),
         false => rest,
-    })
+    };
+    at(5);
+    Ok(left)
 }
 
 /// Open the own files of each of `closed` whose credential the phone made

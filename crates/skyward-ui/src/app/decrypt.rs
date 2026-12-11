@@ -69,6 +69,20 @@ impl App {
         self.refresh();
     }
 
+    /// How far opening the partition has come, from 0 to 1: the page draws
+    /// the share of the work done while it is under way, and says which
+    /// step of it is being taken.
+    pub fn data_progress(&mut self, value: f32) {
+        let value = value.clamp(0.0, 1.0);
+        if self.state.opening == value {
+            return;
+        }
+        self.state.opening = value;
+        if self.screen() == Screen::Decrypt {
+            self.refresh();
+        }
+    }
+
     /// The data partition did not open, and why.
     pub fn data_failed(&mut self, why: String) {
         self.state.data = Data::Failed(why);
@@ -107,6 +121,7 @@ impl App {
     /// Open the data partition, the decrypt page saying so meanwhile.
     pub(super) fn open_data(&mut self) -> Vec<Effect> {
         self.state.data = Data::Opening;
+        self.state.opening = 0.0;
         self.refresh();
         vec![Effect::OpenData]
     }
@@ -290,5 +305,17 @@ mod tests {
         app.data_failed("KeyMint is not running".into());
         assert_eq!(tap(&mut app, &f, &i, Action::OpenData), vec![Effect::OpenData]);
         assert_eq!(app.state.data, Data::Opening);
+    }
+
+    #[test]
+    fn the_opening_says_how_far_it_has_come() {
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        assert_eq!(app.state.opening, 0.0, "nothing has been done before it starts");
+        app.data_progress(0.4);
+        assert_eq!(app.state.opening, 0.4);
+        app.data_progress(2.0);
+        assert_eq!(app.state.opening, 1.0, "the work never comes past its end");
+        app.data_progress(-1.0);
+        assert_eq!(app.state.opening, 0.0, "nor does it start before it");
     }
 }

@@ -32,6 +32,9 @@ pub struct Decryptor {
 
 impl Decryptor {
     pub fn start(job: Job) -> Result<Decryptor> {
+        // How far the work has come is drawn from the steps it takes, which
+        // begin at none: the page starts with an empty ring.
+        data::restart();
         let worker = Worker::start("decrypt", move |tell| {
             tell.tell(match job {
                 Job::Open => Ended::Opened(with_data_keys(data::open_without_credential)),

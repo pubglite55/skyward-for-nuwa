@@ -40,6 +40,11 @@ pub struct State {
     /// The screen lock is kept, so that the next start opens the users' own
     /// files without asking for it.
     pub remember: bool,
+    /// Internal storage is offered to the network joined, where it is
+    /// reached by this address, and how many requests it has answered.
+    pub wireless: bool,
+    pub wireless_url: Option<String>,
+    pub wireless_served: u64,
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
@@ -116,6 +121,9 @@ pub struct State {
     /// Where the data partition stands, and what is typed at the screen
     /// lock its users' own files wait on.
     pub data: Data,
+    /// How far opening the partition has come, from 0 to 1, which the page
+    /// draws while it is under way.
+    pub opening: f32,
     pub code: String,
     /// What is typed in the search field.
     pub search: String,
@@ -220,6 +228,9 @@ impl Default for State {
             vibration: SLIDER_START,
             file_transfer: true,
             remember: false,
+            wireless: false,
+            wireless_url: None,
+            wireless_served: 0,
             reboot: 0,
             wipe: [false; WIPES.len()],
             cache_partition: false,
@@ -253,6 +264,7 @@ impl Default for State {
             systems_work: None,
             system_notice: None,
             data: Data::Closed,
+            opening: 0.0,
             code: String::new(),
             search: String::new(),
             layer: Layer::Letters,

@@ -61,6 +61,7 @@ mod testing;
 mod update;
 mod wipe;
 mod wlan;
+mod wireless;
 
 pub use backup::*;
 pub use decrypt::*;
@@ -80,6 +81,7 @@ pub use terminal::*;
 pub use update::*;
 pub use wipe::*;
 pub use wlan::*;
+pub use wireless::*;
 
 /// The pages of the recovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +117,8 @@ pub enum Screen {
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
     Files,
+    /// Internal storage handed to a browser on the network joined.
+    Wireless,
     /// One file, and what can be done with it.
     FileInfo,
     /// The permission bits of the entry the file page shows, a switch each.
@@ -434,6 +438,8 @@ pub enum Effect {
     Screenshot { storage: bool },
     /// Offer internal storage to a computer over USB, or stop.
     FileTransfer(bool),
+    /// Offer internal storage to a browser on the network joined, or stop.
+    Wireless(bool),
     /// Start receiving a package over USB.
     Sideload,
     /// Start installing the file at this path from the top of a place,

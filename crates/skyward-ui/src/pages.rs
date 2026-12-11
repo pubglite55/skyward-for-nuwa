@@ -79,6 +79,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::RestoreBackup => restore_backup(cx),
         Screen::BackupJob => backup_job(cx),
         Screen::Advanced => advanced(cx),
+        Screen::Wireless => wireless(cx),
         Screen::Files => files(cx),
         Screen::FileInfo => file_info(cx),
         Screen::Permissions => permissions(cx),
@@ -635,19 +636,37 @@ pub fn specs(cx: &Ctx) -> Frame {
 /// answered with, from the start.
 pub fn decrypt(cx: &Ctx) -> Frame {
     let (c, l) = (page(cx), cx.state.lang);
+    let opening = cx.state.opening;
     match &cx.state.data {
         Data::Locked { user, keys, checking } => code(cx, c, *user, *keys, *checking),
-        Data::Closed | Data::Opening => data_status(
+        Data::Closed => data_status(cx, c, Icon::Lock, l.pick(texts::decrypt::DATA_PARTITION), Some(l.pick(texts::decrypt::READING_LOCK)), None, None),
+        // Being opened: the sign wears how far it has come, and the line
+        // under it says which step is being taken.
+        Data::Opening => data_status(
             cx,
             c,
             Icon::Lock,
             l.pick(texts::decrypt::DATA_PARTITION),
-            Some(l.pick(texts::decrypt::READING_LOCK)),
+            Some(data_stage(l, opening)),
             None,
+            Some(opening),
         ),
-        Data::Open => data_status(cx, c, Icon::Folder, l.pick(texts::decrypt::DECRYPTED), Some(l.pick(texts::decrypt::SEE_FILES)), None),
-        Data::Failed(why) => data_status(cx, c, Icon::Lock, l.pick(texts::decrypt::FAILED), None, Some(why)),
-        Data::Erased => data_status(cx, c, Icon::Wipe, l.pick(texts::data::ERASED), Some(l.pick(texts::decrypt::MADE_ANEW)), None),
+        Data::Open => data_status(cx, c, Icon::Folder, l.pick(texts::decrypt::DECRYPTED), Some(l.pick(texts::decrypt::SEE_FILES)), None, None),
+        Data::Failed(why) => data_status(cx, c, Icon::Lock, l.pick(texts::decrypt::FAILED), None, Some(why), None),
+        Data::Erased => data_status(cx, c, Icon::Wipe, l.pick(texts::data::ERASED), Some(l.pick(texts::decrypt::MADE_ANEW)), None, None),
+    }
+}
+
+/// What the opening of the data partition is at, as its page says it: the
+/// steps the work reports, from the partition being opened to the users'
+/// own files being let in.
+fn data_stage(l: Lang, value: f32) -> &'static str {
+    match (value * 5.0).round() as u8 {
+        0 | 1 => l.pick(texts::decrypt::STAGE_OPENING),
+        2 => l.pick(texts::decrypt::STAGE_SHARED),
+        3 => l.pick(texts::decrypt::STAGE_USERS),
+        4 => l.pick(texts::decrypt::STAGE_SERVICES),
+        _ => l.pick(texts::decrypt::STAGE_FINISHING),
     }
 }
 
@@ -657,18 +676,30 @@ const TITLE_PITCH: f32 = 32.0;
 
 /// Where the partition stands, under its sign: a line on it, or why it
 /// did not open and a way to try again; then the way off the page.
-fn data_status(cx: &Ctx, mut c: Canvas, icon: Icon, title: &str, note: Option<&str>, why: Option<&str>) -> Frame {
+fn data_status(cx: &Ctx, mut c: Canvas, icon: Icon, title: &str, note: Option<&str>, why: Option<&str>, progress: Option<f32>) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     let m = &t.m;
     let x = m.w as f32 / 2.0;
     let sign_cy = m.dp(150.0);
     c.fill_circle(x, sign_cy, m.dp(30.0), t.pal.card);
     icons::glyph(&mut c, icon, x, sign_cy, m.dp(40.0), t.pal.accent);
+    // While the partition is being opened, the sign wears the share of the
+    // work done as a ring, with the bar under the line saying the same, as
+    // the page this one is taken from has it.
+    if let Some(value) = progress {
+        let r = m.dp(38.0);
+        let thin = m.dp(2.5);
+        c.stroke_circle(x, sign_cy, r, thin, t.pal.text.with_alpha(28));
+        c.stroke_arc(x, sign_cy, r, -std::f32::consts::FRAC_PI_2, std::f32::consts::TAU * value.clamp(0.0, 1.0), thin, t.pal.accent);
+    }
     // What stands under the title moves down by the lines the title takes.
     let room = m.w as f32 - m.title_x * 2.0;
     let more = widgets::centred(&mut c, &f.heading, title, x, sign_cy + m.dp(64.0), m.dp(24.0), m.dp(TITLE_PITCH), t.pal.text, room);
     if let Some(note) = note {
         widgets::centred(&mut c, &f.body, note, x, sign_cy + m.dp(98.0) + more, m.sub_px, m.sub_pitch, t.pal.subtitle, room);
+    }
+    if let Some(value) = progress {
+        widgets::progress_bar(&mut c, t, x - m.dp(100.0), sign_cy + m.dp(122.0) + more, m.dp(200.0), value);
     }
     let mut out = Vec::new();
     if let Some(why) = why {
@@ -1901,6 +1932,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
     let top = t.m.content_top;
     let tools = widgets::list(&mut c, t, f, top, &[
         Row::new(l.pick(texts::page::FILES)).icon(BLUE, Icon::Folder),
+        Row::new(l.pick(texts::page::WIRELESS)).icon(GREEN, Icon::Wlan),
         Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
@@ -1909,6 +1941,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
     ]);
     let out = hits(&tools.rows, &[
         Action::Open(Screen::Files),
+        Action::Open(Screen::Wireless),
         Action::Open(Screen::Terminal),
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
@@ -1916,6 +1949,38 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
+}
+
+/// Internal storage handed to the network joined: the switch, the address a
+/// browser on it opens, and how many requests the page has answered.
+pub fn wireless(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let switch = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::page::WIRELESS)).icon(GREEN, Icon::Wlan).trail(Trail::Switch(s.wireless))]);
+    out.extend(hits(&switch.rows, &[Action::Toggle(Switch::Wireless)]));
+    let mut y = switch.bottom;
+    if !s.wireless {
+        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::OFF));
+    } else if !s.data.storage_open() {
+        // The files are the phone's own, and there are none to serve until
+        // the partition they are in is open, which the page starts as it
+        // shows: the server begins on its own once it is.
+        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::WAITING));
+    } else if let Some(url) = &s.wireless_url {
+        let served = s.wireless_served.to_string();
+        let rows = [
+            Row::new(url.as_str()).icon(BLUE, Icon::Globe).subtitle(l.pick(texts::wireless::OPEN)),
+            Row::new(l.pick(texts::wireless::ANSWERED)).trail(Trail::Value(served.as_str())),
+        ];
+        let list = widgets::list(&mut c, t, f, y, &rows);
+        y = list.bottom;
+        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::ON));
+    } else {
+        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::NO_ADDRESS));
+    }
+    Frame::new(t, fit(c, t, y), out, l.pick(texts::page::WIRELESS), top)
 }
 
 /// Giving the data partition's files the SELinux labels the installed

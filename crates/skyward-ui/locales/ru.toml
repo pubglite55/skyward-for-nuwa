@@ -483,6 +483,15 @@ failed = "Не удалось включить передачу файлов: {w
 left_on = "Не удалось выключить передачу файлов: {why}"
 stopped = "Передача файлов остановлена: {why}"
 
+[wireless]
+off = "Когда включено, устройство в той же сети открывает в браузере указанный здесь адрес, чтобы смотреть, забирать и класть файлы во внутреннюю память."
+open = "Открыть в браузере"
+answered = "Отвечено"
+waiting = "Ожидание открытия раздела data: передача начнётся сама, как только он откроется."
+no_address = "У телефона ещё нет адреса: подключите сеть в настройках, и адрес появится здесь."
+on = "Любое устройство в сети может её открыть и положить файлы. Она исчезает, когда выключатель выключен."
+failed = "Не удалось запустить беспроводную передачу: {why}"
+
 [update]
 merge_failed = "Не удалось выполнить слияние обновления: {why}"
 new_version = "Новая версия"
@@ -586,6 +595,7 @@ screen_timeout = "Отключение экрана"
 update = "Обновление системы"
 skyward_update = "Обновление Skyward"
 files = "Проводник"
+wireless = "Передача по сети"
 terminal = "Терминал"
 language = "Язык"
 time_zone = "Часовой пояс"
@@ -685,6 +695,11 @@ total_unmounted = "Всего {total} · раздел data не смонтиро
 kept_stale = "Сохранённый пароль больше не подходит. Введите его заново."
 data_partition = "Расшифровка раздела data"
 reading_lock = "Определение типа блокировки"
+stage_opening = "Открытие раздела"
+stage_shared = "Установка общих ключей"
+stage_users = "Чтение ключей пользователей"
+stage_services = "Регистрация системных служб"
+stage_finishing = "Завершение"
 decrypted = "Раздел data расшифрован"
 see_files = "Файлы телефона можно посмотреть в «Проводнике»"
 failed = "Не удалось открыть раздел data"
@@ -892,6 +907,7 @@ in_specs = "Настройки > О телефоне > Все параметры
 
 [search.keys]
 remember = "zapomnit parol"
+wireless = "besprovodno peredacha set brauzer"
 wlan = "vayfay set internet"
 dual_boot = "dvoynaya zagruzka vtoraya sistema"
 install = "ustanovka ustanovit proshivka proshit"

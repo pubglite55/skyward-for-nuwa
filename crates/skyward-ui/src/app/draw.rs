@@ -775,6 +775,7 @@ mod tests {
             Screen::Restore,
             Screen::Advanced,
             Screen::Files,
+            Screen::Wireless,
             Screen::Terminal,
             Screen::Language,
             Screen::TimeZone,

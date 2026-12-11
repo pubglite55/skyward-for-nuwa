@@ -1111,7 +1111,7 @@ fn ours(l: Lang, hans: String, hant: String, en: String) -> String {
 
 /// The server for the files did not start, as the system says why.
 pub fn wireless_failed(l: Lang, why: &str) -> String {
-    ours(l, format!("无法开启无线传输：{why}"), format!("無法開啟無線傳輸：{why}"), format!("Couldn't start wireless transfer: {why}"))
+    texts::wireless::failed(l, why)
 }
 
 /// The file the download page was told to take a link from holds none.

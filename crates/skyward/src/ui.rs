@@ -1105,6 +1105,18 @@ fn kept_network(
     Ok(())
 }
 
+/// The address the files served are reached by, where the phone has one:
+/// the address its WLAN interface was given.
+fn wireless_url(cfg: &DeviceConfig, port: u16) -> Option<String> {
+    Some(format!("http://{}:{port}/", wireless_address(cfg)?))
+}
+
+/// The address the phone's WLAN interface was given, where it has one.
+fn wireless_address(cfg: &DeviceConfig) -> Option<String> {
+    let interface = cfg.wlan.as_ref().map(|wlan| wlan.interface.as_str())?;
+    skyward_net::iface::address(interface).ok().flatten().map(|address| address.to_string())
+}
+
 /// The installed system, as the update server is told of it.
 fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Installed> {
     let slot = info.slot.context("only an A/B phone is updated")?;
@@ -1238,6 +1250,12 @@ struct Pages<'a> {
     /// storage while that is open; one that does not start says why on
     /// screen, and the recovery carries on.
     transfer: Option<Transfer>,
+    /// Internal storage offered to a browser on the network joined, while
+    /// its switch is on: it starts once the data partition it would serve
+    /// is open, and goes when that closes.
+    server: Option<skyward_net::serve::Server>,
+    /// When the address it is reached by was last looked at.
+    served_at: Instant,
     /// A sideload has the port, which goes back to rest once it ends.
     sideloading: bool,
     misc: PathBuf,
@@ -1495,6 +1513,8 @@ impl<'a> Pages<'a> {
             fastboot,
             port_at,
             transfer,
+            server: None,
+            served_at: Instant::now(),
             sideloading: false,
             misc: bcb::misc(),
             kept: request.work.lasts(),
@@ -1726,6 +1746,7 @@ impl<'a> Pages<'a> {
         self.merge_told(now)?;
         self.systems_told(now)?;
         self.wlan_told()?;
+        self.wireless_told(now)?;
         self.keep_settings(now)?;
         self.updates_told(now)?;
         self.skyward_told(now)?;
@@ -2332,6 +2353,60 @@ impl Pages<'_> {
         Ok(())
     }
 
+    /// Internal storage goes to the network the phone is on while the page's
+    /// switch is on. Its files are served once the data partition they are
+    /// in is open, and not before: there would be nothing to serve. The
+    /// server goes with that partition: closed, it stops and the switch
+    /// springs back, and the page says why.
+    fn wireless_told(&mut self, now: u64) -> Result<()> {
+        let wanted = self.app.state.wireless;
+        if self.server.is_some() && (!wanted || !self.app.state.data.storage_open()) {
+            self.server = None;
+            skyward_sys::kmsg(if wanted {
+                "the files are no longer served: the data partition is closed"
+            } else {
+                "the files are no longer served"
+            })?;
+            self.app.wireless_stopped();
+            return Ok(());
+        }
+        if !wanted {
+            return Ok(());
+        }
+        // Turned on before the partition is open, it waits for it, the page
+        // saying so meanwhile.
+        if self.server.is_none() && self.app.state.data.storage_open() {
+            match skyward_net::serve::Server::start(PathBuf::from(skyward_crypto::data::SDCARD)) {
+                Ok(server) => {
+                    let url = wireless_url(self.cfg, server.port());
+                    skyward_sys::kmsg(&format!(
+                        "the files in {} are served at {}",
+                        skyward_crypto::data::SDCARD,
+                        url.as_deref().unwrap_or("no address yet")
+                    ))?;
+                    self.server = Some(server);
+                    self.served_at = Instant::now();
+                    self.app.wireless_started(url);
+                }
+                Err(e) => {
+                    skyward_sys::kmsg(&format!("the files could not be served: {e:#}"))?;
+                    self.app.wireless_failed(&skyward_ui::fmt::wireless_failed(self.app.state.lang, &format!("{e:#}")), now);
+                }
+            }
+        }
+        // The address a browser reaches the files by follows the one the
+        // phone is given, and what the page says of the server follows what
+        // it has answered.
+        if let Some(server) = &self.server {
+            if self.served_at.elapsed().as_secs() >= 2 {
+                self.served_at = Instant::now();
+                self.app.wireless_at(wireless_url(self.cfg, server.port()));
+            }
+            self.app.wireless_served(server.served());
+        }
+        Ok(())
+    }
+
     /// Settings changed go into their file a moment after the last change,
     /// while nothing else has /metadata: not in fastboot, whose fastbootd
     /// may, nor while an install, a merge, erasing, a backup or work on
@@ -2453,6 +2528,11 @@ impl Pages<'_> {
 
     /// How opening the data partition, or a user's own files in it, ended.
     fn decrypt_told(&mut self, now: u64) -> Result<()> {
+        // While it runs, the page draws the share of the work it has done:
+        // the steps the opening takes are read as it goes through them.
+        if self.decryptor.is_some() {
+            self.app.data_progress(skyward_crypto::data::progress());
+        }
         let Some(ended) = self.decryptor.as_ref().and_then(Decryptor::ended) else { return Ok(()) };
         self.decryptor = None;
         match ended {
@@ -2909,6 +2989,10 @@ impl Pages<'_> {
             }
             Effect::EnterRecovery => self.enter_recovery()?,
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
+            // Turning it on starts the server where the files it serves are
+            // open already, and leaves it waiting for them where they are
+            // not; turning it off drops the server whole.
+            Effect::Wireless(_) => self.wireless_told(now)?,
         }
         Ok(Vec::new())
     }

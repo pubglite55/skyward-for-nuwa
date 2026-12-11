@@ -18,6 +18,8 @@ pub enum Switch {
     Vibrate,
     /// Offer internal storage to a computer over USB.
     FileTransfer,
+    /// Offer internal storage to a browser on the network joined.
+    Wireless,
     /// Compress a backup.
     Compress,
     /// Read a backup back once it is written.
