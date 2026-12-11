@@ -27,7 +27,7 @@ pub fn data(force: bool) -> Result<()> {
         .find(|e| e.mount_point == data::MOUNT && e.extra("metadata_encryption").is_some())
         .context("the phone's table does not name a data partition it encrypts whole")?;
     let device = fstab::device(entry)?;
-    let dir = data::key_dir(entry);
+    let dir = data::key_dir_of(entry);
     // The filesystem is made over whatever is there; the whole partition is
     // not discarded first. A discard of every block of it stalls the storage
     // — the phone was seen to go down under one — and the filesystem being

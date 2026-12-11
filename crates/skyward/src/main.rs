@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 #[cfg(target_os = "android")]
 mod backup;
 #[cfg(target_os = "android")]
+mod credential;
+#[cfg(target_os = "android")]
 mod decrypt;
 #[cfg(target_os = "android")]
 mod filework;
@@ -28,6 +30,8 @@ mod pty;
 #[cfg(target_os = "android")]
 mod readings;
 #[cfg(target_os = "android")]
+mod rebuild;
+#[cfg(target_os = "android")]
 mod relabel;
 #[cfg(target_os = "android")]
 mod secure;
@@ -35,6 +39,8 @@ mod secure;
 mod services;
 #[cfg(target_os = "android")]
 mod settings;
+#[cfg(target_os = "android")]
+mod stage;
 #[cfg(target_os = "android")]
 mod systems;
 #[cfg(target_os = "android")]
@@ -47,6 +53,8 @@ mod waveform;
 mod wipe;
 #[cfg(target_os = "android")]
 mod wlan;
+#[cfg(target_os = "android")]
+mod wlanmem;
 
 #[derive(Parser)]
 #[command(name = "skyward", version, about = "Skyward recovery")]
@@ -205,6 +213,29 @@ enum Cmd {
         #[arg(long, conflicts_with = "credential")]
         close: bool,
     },
+    /// Show a piece of the phone's memory where its own storage shows, so
+    /// that a package can be brought in while the data partition cannot be
+    /// opened; what is put there is gone at the next restart.
+    #[cfg(target_os = "android")]
+    Stage {
+        /// Take it away again instead of showing it.
+        #[arg(long)]
+        off: bool,
+        /// Show it even where the data partition is open, over the phone's
+        /// own storage, for a look at it.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Give the data partition a new filesystem where it holds nothing, and
+    /// throw away the key it was opened with: the system that starts next
+    /// makes the key, as it does on its own first start.
+    #[cfg(target_os = "android")]
+    RebuildData {
+        /// Throw away what the partition holds, if it holds anything: a
+        /// rebuild in earnest.
+        #[arg(long)]
+        force: bool,
+    },
     /// Drive the panel and touchscreen with the recovery UI.
     #[cfg(target_os = "android")]
     Ui {
@@ -228,11 +259,15 @@ fn main() -> Result<()> {
     // init starts the recovery service by path with no arguments.
     let started_as = std::env::args_os().next().unwrap_or_default();
     let name = Path::new(&started_as).file_name().unwrap_or_default();
-    if name == "recovery" {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // init starts the recovery service by path with no arguments. A command
+    // given to the same path is a command: starting the service over a
+    // service already running leaves two of them holding the display, and
+    // the phone does not survive it.
+    if name == "recovery" && args.is_empty() {
         return recovery();
     }
     // Install scripts run the commands linked to this binary by their names.
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some(code) = skyward_install::commands::run(name, &args) {
         std::process::exit(code);
     }
@@ -293,8 +328,12 @@ fn main() -> Result<()> {
             let cfg = DeviceConfig::load(&config)?;
             let services: Vec<Started> = cfg.services.iter().filter(|s| s.runs_on(&props)).cloned().map(Started::from).collect();
             let libraries = secure::libraries()?;
-            services::start(&services, libraries.as_deref())?;
-            keys::start(&keys::found(slot, libraries.as_deref())?.steps?, &module_folders(&cfg)?)?;
+            if let Err(e) = services::start(&services, libraries.as_deref()) {
+                skyward_sys::kmsg(&format!("some of the phone's own programs did not start: {e:#}"))?;
+            }
+            if let Err(e) = keys::found(slot, libraries.as_deref()).and_then(|found| found.steps).and_then(|steps| keys::start(&steps, &module_folders(&cfg)?)) {
+                skyward_sys::kmsg(&format!("some of the key service did not start: {e:#}"))?;
+            }
             loop {
                 std::thread::park();
             }
@@ -307,6 +346,22 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
+        Cmd::Stage { off, force } => {
+            if off {
+                stage::take()?;
+                println!("/sdcard is no longer the phone's memory");
+            } else if stage::make(force)? {
+                println!("/sdcard is the phone's memory now: what is put there is gone at the next restart");
+            } else {
+                println!("/sdcard already shows something else");
+            }
+            Ok(())
+        }
+        Cmd::RebuildData { force } => {
+            rebuild::data(force)?;
+            println!("the data partition has a new filesystem; the system makes its key when it next starts");
+            Ok(())
+        }
         Cmd::Kms { card } => {
             print!("{}", skyward_ui::surface::kms::report(&card)?);
             Ok(())
@@ -610,12 +665,19 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
     if let Some(dir) = &libraries {
         skyward_sys::kmsg(&format!("the phone's own libraries are at {}", dir.display()))?;
     }
-    services::start(&services, libraries.as_deref())?;
+    // A program that does not start is left out and told, and the rest of the
+    // chain is kept: a single program missing from a phone must not cost the
+    // data partition its key.
+    if let Err(e) = services::start(&services, libraries.as_deref()) {
+        skyward_sys::kmsg(&format!("some of the phone's own programs did not start: {e:#}"))?;
+    }
     let steps = found.context("make out from the phone's partitions how its keys are used")?;
     for line in keys::describe(&steps) {
         skyward_sys::kmsg(&format!("for the phone's keys: {}", line.replace("\n  ", ", ")))?;
     }
-    keys::start(&steps, &module_folders(cfg)?)?;
+    if let Err(e) = keys::start(&steps, &module_folders(cfg)?) {
+        skyward_sys::kmsg(&format!("some of the key service did not start: {e:#}"))?;
+    }
     agree_on_the_notes_key(&registering)
 }
 

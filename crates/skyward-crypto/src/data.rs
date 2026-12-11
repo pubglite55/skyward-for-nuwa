@@ -34,6 +34,27 @@ pub const SDCARD: &str = "/sdcard";
 /// The phone's owner, the first of its users.
 const OWNER: u32 = 0;
 
+/// Where the phone keeps the key for the filesystem an entry describes, as
+/// this fork's phone names it: a table that names no directory keeps it
+/// where the stock storage daemon does.
+pub fn key_dir_of(entry: &Entry) -> PathBuf {
+    const STOCK: &str = "/metadata/vold/metadata_encryption";
+    Path::new(entry.extra("keydirectory").unwrap_or(STOCK)).join("key")
+}
+
+/// Whether the partition at `device` holds nothing at all: what a factory
+/// reset emptied reads as zeros from its start, and the system that starts
+/// next makes the filesystem and the key itself.
+pub fn holds_nothing(device: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(device) else { return false };
+    let mut head = [0u8; 4096];
+    match file.read_exact(&mut head) {
+        Ok(()) => head.iter().all(|byte| *byte == 0),
+        Err(_) => false,
+    }
+}
+
 /// Unwrap the key the phone keeps for its data partition and give the
 /// storage hardware the form of it that lasts until the phone is started
 /// again.
