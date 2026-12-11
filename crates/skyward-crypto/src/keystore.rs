@@ -98,6 +98,13 @@ impl StoredKey {
         id
     }
 
+    /// The blob the key service wrote for this key, where it wrapped the
+    /// key itself rather than a secret doing so. What is given back is
+    /// only ever handed to the service that wrote it.
+    pub fn key_blob(&self) -> Option<&[u8]> {
+        self.key_blob.as_deref()
+    }
+
     /// What the phone's key service says the wrapping key may be used for.
     #[cfg(target_os = "android")]
     pub fn authorizations(&self, service: &crate::keymint::KeyMint) -> Result<Vec<(i32, i64)>> {
