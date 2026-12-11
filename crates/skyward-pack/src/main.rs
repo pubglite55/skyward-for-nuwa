@@ -137,10 +137,10 @@ fn main() -> Result<()> {
             // A stock recovery ramdisk has no third-party tree; refuse to build
             // on top of another custom recovery, unless told to: a TWRP base
             // keeps the userspace that opens the data partition already.
-            if !custom_base {
-                if let Some(e) = rd.entries.iter().find(|e| e.name == "FFiles" || e.name.starts_with("twres")) {
-                    anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
-                }
+            if !custom_base
+                && let Some(e) = rd.entries.iter().find(|e| e.name == "FFiles" || e.name.starts_with("twres"))
+            {
+                anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
             }
             let read = |p: &PathBuf| std::fs::read(p).with_context(|| format!("read {}", p.display()));
             skyward_config::DeviceConfig::load(&config)?;
