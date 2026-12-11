@@ -40,8 +40,6 @@ mod services;
 #[cfg(target_os = "android")]
 mod settings;
 #[cfg(target_os = "android")]
-mod stage;
-#[cfg(target_os = "android")]
 mod systems;
 #[cfg(target_os = "android")]
 mod ui;
@@ -213,19 +211,6 @@ enum Cmd {
         #[arg(long, conflicts_with = "credential")]
         close: bool,
     },
-    /// Show a piece of the phone's memory where its own storage shows, so
-    /// that a package can be brought in while the data partition cannot be
-    /// opened; what is put there is gone at the next restart.
-    #[cfg(target_os = "android")]
-    Stage {
-        /// Take it away again instead of showing it.
-        #[arg(long)]
-        off: bool,
-        /// Show it even where the data partition is open, over the phone's
-        /// own storage, for a look at it.
-        #[arg(long)]
-        force: bool,
-    },
     /// Give the data partition a new filesystem where it holds nothing, and
     /// throw away the key it was opened with: the system that starts next
     /// makes the key, as it does on its own first start.
@@ -342,18 +327,6 @@ fn main() -> Result<()> {
         Cmd::Keys => {
             for line in keys::describe(&keys::found(booted_slot()?, secure::libraries()?.as_deref())?.steps?) {
                 println!("{line}");
-            }
-            Ok(())
-        }
-        #[cfg(target_os = "android")]
-        Cmd::Stage { off, force } => {
-            if off {
-                stage::take()?;
-                println!("/sdcard is no longer the phone's memory");
-            } else if stage::make(force)? {
-                println!("/sdcard is the phone's memory now: what is put there is gone at the next restart");
-            } else {
-                println!("/sdcard already shows something else");
             }
             Ok(())
         }

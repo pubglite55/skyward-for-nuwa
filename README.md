@@ -41,17 +41,6 @@ joined, so the join happens without the keyboard; one the access point refuses i
 deleted at once, and leaving a network by hand is remembered as such — it is not
 joined again behind the user's back at the next start.
 
-### Memory in place of internal storage
-
-A partition emptied by a factory reset, one no system has built yet, or one that
-will not open leaves nowhere to put a package. The recovery shows a piece of the
-phone's memory at `/sdcard` — three quarters of what is free, never less than
-8 GB, a ceiling rather than an asking — with `Download` and
-`Pictures/Screenshots` made in it. Internal storage is writable again, so the
-wireless transfer, MTP and the file manager can bring a package in, and it can be
-flashed. A restart empties it, and the page says so. A phone whose data is fine
-never sees it.
-
 ### The rest of the port's own
 
 - **Wireless transfer**: a browser on the same network opens `http://<phone>:8080/`
@@ -82,7 +71,6 @@ never sees it.
 | adb, fastbootd, MTP | verified |
 | WLAN on at boot, joining the network kept, without the keyboard | verified: `joining 902-5G with the password kept`, then `the network on wlan0 reaches the internet` |
 | The screen lock kept | the switch, and what it writes at `/metadata/skyward/credential` at mode `0600`, verified; what follows the unlock was not seen on this phone, as its userdata does not mount (see below) |
-| Memory in place of internal storage | verified: `tmpfs 8.0G /sdcard`, and `adb push` into `Download/` |
 | Installing, backup and restore, dual boot, online updates | inherited from upstream, not exercised on this phone |
 
 This phone's userdata partition is not a filesystem that mounts at the moment —
@@ -233,9 +221,8 @@ recovery reads the build the installed system reports and speaks for it, so this
 is a sign the system's own properties do not match the data in the partition — as
 after flashing a system without wiping data.
 
-**The partition is empty and nothing opens.** The recovery shows memory as
-internal storage; install a system first. Once it starts, the system builds data
-itself.
+**The partition is empty and nothing opens.** Install a system first. Once it
+starts, the system builds data itself.
 
 **Formatting data stops half-way.** That is by design here: it empties the
 partition, throws the old key away and makes the filesystem, and leaves the key to
