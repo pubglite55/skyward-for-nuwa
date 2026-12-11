@@ -3,6 +3,11 @@
 //! took out of the phone's stock build into tests/described. For the two
 //! phones the recovery has used the keys of, what is found is what was
 //! started on the phone then.
+//!
+//! This fork is built for one phone, so the tests of the others are not
+//! here, and the helpers they alone used stand unused.
+
+#![allow(dead_code)]
 
 use skyward_config::Service;
 use skyward_programs::naming::{self, Does};
