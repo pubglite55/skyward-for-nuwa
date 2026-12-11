@@ -2354,28 +2354,23 @@ impl Pages<'_> {
     }
 
     /// Internal storage goes to the network the phone is on while the page's
-    /// switch is on. Its files are served once the data partition they are
-    /// in is open, and not before: there would be nothing to serve. The
-    /// server goes with that partition: closed, it stops and the switch
-    /// springs back, and the page says why.
+    /// switch is on. What it serves is the folder internal storage is at,
+    /// whatever that holds: one whose partition is not open lists nothing,
+    /// and the page says so. The server goes with the switch alone, so that
+    /// turning it on always leaves a port to reach and an address to reach
+    /// it by.
     fn wireless_told(&mut self, now: u64) -> Result<()> {
         let wanted = self.app.state.wireless;
-        if self.server.is_some() && (!wanted || !self.app.state.data.storage_open()) {
+        if self.server.is_some() && !wanted {
             self.server = None;
-            skyward_sys::kmsg(if wanted {
-                "the files are no longer served: the data partition is closed"
-            } else {
-                "the files are no longer served"
-            })?;
+            skyward_sys::kmsg("the files are no longer served")?;
             self.app.wireless_stopped();
             return Ok(());
         }
         if !wanted {
             return Ok(());
         }
-        // Turned on before the partition is open, it waits for it, the page
-        // saying so meanwhile.
-        if self.server.is_none() && self.app.state.data.storage_open() {
+        if self.server.is_none() {
             match skyward_net::serve::Server::start(PathBuf::from(skyward_crypto::data::SDCARD)) {
                 Ok(server) => {
                     let url = wireless_url(self.cfg, server.port());
@@ -2989,9 +2984,8 @@ impl Pages<'_> {
             }
             Effect::EnterRecovery => self.enter_recovery()?,
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
-            // Turning it on starts the server where the files it serves are
-            // open already, and leaves it waiting for them where they are
-            // not; turning it off drops the server whole.
+            // Turning it on starts the server, and turning it off drops it
+            // whole; what it serves is whatever the folder holds.
             Effect::Wireless(_) => self.wireless_told(now)?,
         }
         Ok(Vec::new())

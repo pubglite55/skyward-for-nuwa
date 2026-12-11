@@ -347,8 +347,8 @@ impl App {
             }
             Screen::Decrypt if matches!(self.state.data, Data::Closed | Data::Failed(_)) => self.open_data(),
             // The files the page serves are in the data partition, which it
-            // opens as it shows: with the switch off there would still be
-            // nothing to serve, and the page says so.
+            // opens as it shows, so that the switch has something behind it
+            // to serve.
             Screen::Wireless if matches!(self.state.data, Data::Closed | Data::Failed(_)) => self.open_data(),
             // As the stock updater does, the page asks the update server as
             // it opens, once a network is joined and nothing has been heard.

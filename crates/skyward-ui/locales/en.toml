@@ -559,8 +559,8 @@ off = "When on, a device on the same network opens the address given here in a b
 open = "Open it in a browser"
 # The row that counts the requests the page answered.
 answered = "Answered"
-# Under the switch, while the data partition is not open.
-waiting = "Waiting for the data partition to open: it starts on its own once it does."
+# Under the address, while the data partition is not open.
+no_storage = "The data partition is not open, so there is nothing in internal storage to show yet."
 # Under the address, while the phone has no address.
 no_address = "The phone has no address yet: join a network in Settings, and the address shows here."
 # The last line, while it is on.

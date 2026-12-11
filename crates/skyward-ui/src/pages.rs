@@ -1963,11 +1963,6 @@ pub fn wireless(cx: &Ctx) -> Frame {
     let mut y = switch.bottom;
     if !s.wireless {
         y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::OFF));
-    } else if !s.data.storage_open() {
-        // The files are the phone's own, and there are none to serve until
-        // the partition they are in is open, which the page starts as it
-        // shows: the server begins on its own once it is.
-        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::WAITING));
     } else if let Some(url) = &s.wireless_url {
         let served = s.wireless_served.to_string();
         let rows = [
@@ -1976,7 +1971,14 @@ pub fn wireless(cx: &Ctx) -> Frame {
         ];
         let list = widgets::list(&mut c, t, f, y, &rows);
         y = list.bottom;
-        y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::ON));
+        // What stands behind the address is the phone's own storage: until
+        // the partition it is in is open there is nothing there, which the
+        // page says rather than saying nothing at all.
+        y = if s.data.storage_open() {
+            widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::ON))
+        } else {
+            widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::NO_STORAGE))
+        };
     } else {
         y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wireless::NO_ADDRESS));
     }
