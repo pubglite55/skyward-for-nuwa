@@ -19,3 +19,6 @@ notes/
 # Build outputs the packer writes
 stock/
 out/
+
+# Raw frames pulled off the phone, kept while reading them
+shots/
