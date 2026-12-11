@@ -35,6 +35,10 @@ pub const SDCARD: &str = "/sdcard";
 /// The phone's owner, the first of its users.
 const OWNER: u32 = 0;
 
+/// The second space's user: the phone keeps its files behind the owner's
+/// credential, so letting them in is an unlock of its own.
+const SECOND_SPACE: u32 = 999;
+
 /// How far an opening has come, for the page that waits on it: the number
 /// of the steps below it has taken.
 static STEP: AtomicU8 = AtomicU8::new(0);
@@ -276,11 +280,25 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
         return Ok(Opening { mounted, closed: Vec::new() });
     }
     let service = key_service(keys)?;
+    // A partition no system has started from yet keeps no key of its own:
+    // there is nothing closed behind one, and the owner's storage shows once
+    // the system makes it. Reading it as a partition that lost its key would
+    // stop the page at a file that is not there yet.
+    if !Path::new(SHARED_KEY).exists() {
+        at(5);
+        return Ok(Opening { mounted, closed: Vec::new() });
+    }
     open_shared(service)?;
     at(3);
     let mut closed = Vec::new();
     let mut owner = Note::default();
     for user in open_users(service)? {
+        // The second space's own files are kept behind the owner's
+        // credential, so opening them is a second unlock the page is not
+        // waiting on.
+        if user == SECOND_SPACE {
+            continue;
+        }
         let protector = protector(user)?;
         match protector.lock {
             None => {
