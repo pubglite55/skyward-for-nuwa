@@ -81,7 +81,6 @@ pub use terminal::*;
 pub use update::*;
 pub use wipe::*;
 pub use wlan::*;
-pub use wireless::*;
 
 /// The pages of the recovery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
