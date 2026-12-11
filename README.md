@@ -44,9 +44,9 @@ joined again behind the user's back at the next start.
 ### The rest of the port's own
 
 - **Wireless transfer**: a browser on the same network opens `http://<phone>:8080/`
-  to list, download and drop files onto the phone. A code on the download page
-  (8081) takes an address typed on another phone, and `link.txt` takes one a
-  computer left.
+  to list, download and drop files onto the phone. The download page v2.0.1 had,
+  with its code on 8081 and `link.txt`, did not come back with 0.5.2: to fetch a
+  file from an address, bring it to a computer first and send it in.
 - **The key programs come from the phone's own partitions**: `/vendor`, `/odm`,
   `/system_ext` and `/system/etc/init/*.rc` say which programs the key service is
   made of, and the recovery starts them as init would; what the configuration says
