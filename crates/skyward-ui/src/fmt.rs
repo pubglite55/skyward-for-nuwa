@@ -1102,7 +1102,10 @@ fn ours(l: Lang, hans: String, hant: String, en: String) -> String {
     match l {
         Lang::Hans => hans,
         Lang::Hant => hant,
-        Lang::En => en,
+        // The pages upstream writes in fifteen languages; these three texts
+        // are this fork's, and are English for the rest until they are in
+        // the locale files too.
+        _ => en,
     }
 }
 
