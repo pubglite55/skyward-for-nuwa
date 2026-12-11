@@ -144,6 +144,11 @@ impl App {
         let l = self.state.lang;
         match screen {
             Screen::Mount => self.state.mount_failure = None,
+            // Leaving the browser stops it, and what it has under way.
+            Screen::Browser => {
+                self.state.browser.reset_session();
+                fx.push(Effect::StopBrowser);
+            }
             // A module switch that could not be changed, and a slide that
             // was not finished, go with the pages they were on.
             Screen::Modules => self.state.module_failure = None,
@@ -332,6 +337,19 @@ impl App {
     pub(super) fn arrive_at(&mut self, s: Screen) -> Vec<Effect> {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
+            Screen::Browser => {
+                self.state.browser.editing_url = false;
+                self.state.browser.web_keyboard = false;
+                if matches!(
+                    self.state.browser.phase,
+                    BrowserPhase::Idle | BrowserPhase::Failed(_)
+                ) {
+                    self.state.browser.phase = BrowserPhase::Checking;
+                    vec![Effect::StartBrowser]
+                } else {
+                    Vec::new()
+                }
+            }
             Screen::Modules => vec![Effect::ListModules],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],

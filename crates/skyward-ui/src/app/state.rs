@@ -191,6 +191,9 @@ pub struct State {
     /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
     /// recovery does not bring up.
     pub wlan: Option<Wlan>,
+    /// The browser: how far its runtime has come, the page it shows, the
+    /// address typed, and what it downloaded.
+    pub browser: BrowserState,
     /// The WLAN is brought up as the recovery starts, and joins the network
     /// whose password is kept.
     pub wlan_auto: bool,
@@ -304,6 +307,7 @@ impl Default for State {
             part_work: None,
             update: Standing::None,
             wlan: None,
+            browser: BrowserState::default(),
             wlan_auto: false,
             wlan_keep: false,
             joining: None,

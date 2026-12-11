@@ -1,4 +1,5 @@
 use crate::backup;
+use crate::browser;
 use crate::credential;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
@@ -1407,6 +1408,9 @@ struct Pages<'a> {
     servers: Servers,
     /// The WLAN, on a phone whose driver the recovery brings up.
     wlan: Option<wlan::Worker>,
+    /// The browser, which its page starts and stops: its runtime checked,
+    /// fetched and unpacked, then the page itself drawn in a sandbox.
+    browser_worker: Option<browser::Worker>,
     /// The network whose password is kept, joined as the WLAN comes up, and
     /// the password joined with on this run, kept once the network takes it.
     kept_wlan: Option<wlanmem::Saved>,
@@ -1633,6 +1637,7 @@ impl<'a> Pages<'a> {
             switched: false,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
+            browser_worker: None,
             kept_wlan: None,
             joining_kept: None,
             scanned_at: Instant::now(),
@@ -1837,6 +1842,7 @@ impl<'a> Pages<'a> {
         self.merge_told(now)?;
         self.systems_told(now)?;
         self.wlan_told()?;
+        self.browser_told(now);
         self.wireless_told(now)?;
         self.keep_settings(now)?;
         self.updates_told(now)?;
@@ -2025,6 +2031,9 @@ impl<'a> Pages<'a> {
         if let Some(w) = &self.wlan {
             fds.push(w.fd());
         }
+        if let Some(b) = &self.browser_worker {
+            fds.push(b.fd());
+        }
         if let Some(c) = &self.checker {
             fds.push(c.fd());
         }
@@ -2059,6 +2068,7 @@ impl<'a> Pages<'a> {
             || self.merger.is_some()
             || self.decryptor.is_some()
             || self.part_worker.is_some()
+            || self.browser_worker.is_some()
             || self.checker.is_some()
             || self.downloader.is_some()
             || self.skyward_checker.is_some()
@@ -2345,6 +2355,76 @@ impl Pages<'_> {
         }
         if backed {
             self.backuper = None;
+        }
+    }
+
+    /// What the browser tells: how far its runtime has come, the page it
+    /// draws, where it went, and what it downloaded. Frames it paints
+    /// faster than the screen takes them are dropped, each buffer kept for
+    /// the next one, so a live page makes none of its own.
+    fn browser_told(&mut self, now: u64) {
+        let Some(b) = &self.browser_worker else {
+            return;
+        };
+        let mut stop_worker = false;
+        let mut latest_frame = None;
+        for ev in b.events() {
+            match ev {
+                browser::Event::Phase(phase) => self.app.browser_phase(phase),
+                browser::Event::Status {
+                    progress,
+                    can_back,
+                    can_forward,
+                    uri,
+                    error,
+                } => {
+                    if let Some(msg) = &error {
+                        self.app.report(msg, now);
+                    }
+                    self.app
+                        .browser_status(progress, can_back, can_forward, uri, error);
+                }
+                browser::Event::Frame(rgba) => {
+                    if let Some(skipped) = latest_frame.replace(rgba) {
+                        b.recycle(skipped);
+                    }
+                }
+                browser::Event::Keyboard(show) => self.app.browser_keyboard(show),
+                browser::Event::DownloadStarted { id, name } => {
+                    self.app.browser_download_started(id, &name, now)
+                }
+                browser::Event::DownloadProgress {
+                    id,
+                    name,
+                    percent,
+                    received_kib,
+                    total_kib,
+                } => {
+                    self.app
+                        .browser_download_progress(id, &name, percent, received_kib, total_kib);
+                }
+                browser::Event::DownloadFinished { id, name } => {
+                    self.app.browser_download_finished(id, &name, now)
+                }
+                browser::Event::DownloadFailed { id, error } => {
+                    self.app.browser_download_failed(id, &error, now)
+                }
+                browser::Event::DownloadCancelled { id, name } => {
+                    self.app.browser_download_cancelled(id, &name, now)
+                }
+                browser::Event::Failed(why) => {
+                    self.app.browser_failed(why);
+                    stop_worker = true;
+                }
+            }
+        }
+        if let Some(rgba) = latest_frame
+            && let Some(old) = self.app.browser_frame(rgba)
+        {
+            b.recycle(old);
+        }
+        if stop_worker {
+            self.browser_worker = None;
         }
     }
 
@@ -2864,6 +2944,22 @@ impl Pages<'_> {
                 self.installer.as_ref().context("no installer holds an image")?.flash(partition, pick.slots(place, slot));
             }
             Effect::Cancel => self.cancel_install(now)?,
+            Effect::StartBrowser => {
+                self.browser_worker = None;
+                let data_open = self.app.state.data.storage_open();
+                match browser::Worker::start(data_open, self.servers.clone()) {
+                    Ok(w) => self.browser_worker = Some(w),
+                    Err(e) => self.app.browser_failed(format!("{e:#}")),
+                }
+            }
+            // Leaving the browser drops the worker, which stops the browser
+            // under it and the downloads it has under way.
+            Effect::StopBrowser => self.browser_worker = None,
+            Effect::Browser(cmd) => {
+                if let Some(b) = &self.browser_worker {
+                    b.send(cmd);
+                }
+            }
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
             Effect::ListModules => self.app.set_modules(list_modules()),
             // A module switched, or taken away, is read again after: what the

@@ -586,6 +586,33 @@ on = "Any device on the network can open it, and put files there too. It goes wh
 # What the page is told, in a toast, when the server does not start.
 failed = "Couldn't start wireless transfer: {why}"
 
+[browser]
+# What the page says while the browser's runtime is checked, fetched and
+# unpacked, and once it is starting. `done` and `total` are sizes.
+checking = "Checking browser runtime"
+downloading = "Downloading browser runtime ({done} / {total})"
+unpacking = "Unpacking browser runtime ({done} / {total})"
+starting = "Starting browser"
+# The card shown when the runtime could not be brought up; the reason
+# follows it.
+failed = "Browser failed"
+# In the address bar, before anything is typed.
+url_hint = "Enter web address"
+# The key that goes to the address typed, in place of Enter.
+go = "Go"
+download_started = "Downloading {name}"
+download_finished = "Saved {name}"
+download_failed = "Download failed: {error}"
+download_cancelled = "Cancelled {name}"
+downloads_empty = "No downloads yet"
+downloads_empty_hint = "Files downloaded in the browser appear here and are saved in /sdcard/Download/Skyward when data is decrypted."
+downloads_open_folder = "Open Downloads folder"
+downloads_decrypt_hint = "Decrypt storage to view saved files"
+downloads_clear = "Clear completed"
+download_cancel = "Cancel download"
+download_done = "Saved"
+download_state_cancelled = "Cancelled"
+
 [update]
 merge_failed = "Couldn't merge the update: {why}"
 # Beside an entry whose page has found a newer version.
@@ -680,6 +707,8 @@ remove = "Slide to remove"
 [page]
 home = "Home"
 wlan = "Wi-Fi"
+browser = "Browser"
+browser_downloads = "Downloads"
 decrypt = "Decrypt"
 advanced = "Advanced"
 settings = "Settings"
@@ -1041,6 +1070,7 @@ in_specs = "Settings > About phone > All specs"
 # them in Latin ones. The English words answer in every language, so the
 # names every language borrows, such as adb and ota, are given here alone.
 [search.keys]
+browser = "browser web internet downloads"
 remember = "remember password lock"
 wireless = "wireless transfer network browser"
 wlan = "wifi wlan"

@@ -35,6 +35,7 @@ use skyward_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
 mod act;
 mod backup;
+mod browser;
 mod decrypt;
 mod draw;
 mod entry;
@@ -65,6 +66,7 @@ mod wlan;
 mod wireless;
 
 pub use backup::*;
+pub use browser::*;
 pub use decrypt::*;
 pub use entry::*;
 pub use filesystem::*;
@@ -94,6 +96,11 @@ pub enum Screen {
     Wipe,
     /// Mounting and unmounting the slot's partitions.
     Mount,
+    /// The web: an address bar, the page the browser draws, and the keys
+    /// it is typed with.
+    Browser,
+    /// What the browser downloaded, and how far each download came.
+    BrowserDownloads,
     /// The Magisk modules under the data partition, each with its switch.
     Modules,
     /// One of them: what it says of itself, and its switch.
@@ -268,6 +275,23 @@ pub enum Action {
     /// Ask whether to take the module the detail page shows away, and show
     /// the slide that does it.
     AskDeleteModule,
+    /// The browser's back and forward, its reload, its address bar, and the
+    /// keys a page is typed into it with.
+    BrowserBack,
+    BrowserForward,
+    BrowserReload,
+    BrowserEditUrl,
+    BrowserKeyboard,
+    /// Try the browser's runtime again, after it did not start.
+    BrowserRetry,
+    /// A touch on the page the browser draws, which is passed to it.
+    BrowserViewport,
+    /// Stop this download.
+    BrowserCancelDownload(u32),
+    /// Take the downloads that have ended off the list.
+    BrowserClearDownloads,
+    /// Open the folder the browser saves what it downloads into.
+    BrowserOpenDownloadsDir,
     /// A swipe-to-confirm track; dragging the knob to the far end confirms.
     Confirm(Confirm),
     /// The pattern grid on the unlock page.
@@ -454,6 +478,14 @@ pub enum Effect {
     FileTransfer(bool),
     /// Offer internal storage to a browser on the network joined, or stop.
     Wireless(bool),
+    /// Start the browser: its runtime checked, downloaded and unpacked,
+    /// then its page brought up. What it tells comes as
+    /// [`App::browser_phase`] and its like.
+    StartBrowser,
+    /// Leave the browser, stopping it and the downloads it has under way.
+    StopBrowser,
+    /// What the browser is asked to do with the page it shows.
+    Browser(BrowserCmd),
     /// Start receiving a package over USB.
     Sideload,
     /// Start installing the file at this path from the top of a place,
@@ -653,6 +685,13 @@ enum Drag {
     /// the editor's text, `carry` being the part of a row not yet scrolled.
     History { last: f32, carry: f32, pitch: f32 },
     Pattern,
+    /// The page the browser draws, taking the finger itself in the
+    /// browser's own coordinates: where it last went, so a standstill
+    /// sends nothing.
+    BrowserView {
+        rect: Rect,
+        last: (i32, i32),
+    },
     /// A finger that landed just after the panel lit; nothing it does
     /// counts until it lifts.
     Waking,
