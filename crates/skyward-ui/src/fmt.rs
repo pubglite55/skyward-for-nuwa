@@ -1096,20 +1096,30 @@ pub fn transfer_left_on(l: Lang, why: &str) -> String {
     texts::transfer::left_on(l, why)
 }
 
+/// A text this fork adds beside upstream's, which come from the locale
+/// files: said in the language the pages speak.
+fn ours(l: Lang, hans: String, hant: String, en: String) -> String {
+    match l {
+        Lang::Hans => hans,
+        Lang::Hant => hant,
+        Lang::En => en,
+    }
+}
+
 /// The server for the files did not start, as the system says why.
 pub fn wireless_failed(l: Lang, why: &str) -> String {
-    tr!(l, "无法开启无线传输：{why}", "無法開啟無線傳輸：{why}", "Couldn't start wireless transfer: {why}")
+    ours(l, format!("无法开启无线传输：{why}"), format!("無法開啟無線傳輸：{why}"), format!("Couldn't start wireless transfer: {why}"))
 }
 
 /// The file the download page was told to take a link from holds none.
 pub fn no_link_in(l: Lang, at: String) -> String {
-    tr!(l, "{at} 里没有链接", "{at} 裡沒有連結", "{at} holds no address")
+    ours(l, format!("{at} 里没有链接"), format!("{at} 裡沒有連結"), format!("{at} holds no address"))
 }
 
 /// The file the download page was told to take a link from could not be
 /// read, as the system says why.
 pub fn no_link_at(l: Lang, at: String, why: &str) -> String {
-    tr!(l, "读不到 {at}：{why}", "讀不到 {at}：{why}", "Couldn't read {at}: {why}")
+    ours(l, format!("读不到 {at}：{why}"), format!("讀不到 {at}：{why}"), format!("Couldn't read {at}: {why}"))
 }
 
 /// File transfer stopped on its own, as the system says why.
