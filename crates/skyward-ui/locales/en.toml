@@ -326,6 +326,24 @@ unmount_failed = "Couldn't unmount {base}: {detail}"
 first = "Mount the {base} partition in Mount first"
 first_then_retry = "Mount the {base} partition in Mount, then try again."
 
+# The Magisk modules under the data partition: what each one says of
+# itself, its switch, and taking one away.
+[modules]
+unreadable = "Couldn't read the modules"
+none = "No modules"
+# Under a module's name: one whose update waits for the next start, one that
+# is off, and the rest, which say what they are.
+next_start = "Next start"
+off = "Off"
+by = "{version} · {author}"
+toggled = "Module switched"
+deleted = "Module deleted"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."
+hint = "Tap a module to see what it is, or turn it off here."
+
 # The line under an entry's name in the file list.
 [files.line]
 link_to = "Link to {target}"
@@ -684,6 +702,8 @@ install = "Install"
 backup = "Backup"
 restore = "Restore"
 mount = "Mount"
+modules = "Modules"
+module = "Module"
 wipe = "Wipe data"
 relabel = "Fix SELinux contexts"
 filesystems = "Filesystems"
@@ -1039,6 +1059,7 @@ terminal = "terminal shell"
 relabel = "context restorecon label"
 filesystems = "fsck filesystem f2fs ext4"
 logs = "logs dmesg"
+modules = "modules module magisk"
 update = "update ota merge snapshot download"
 settings = "settings"
 dark_mode = "dark theme"

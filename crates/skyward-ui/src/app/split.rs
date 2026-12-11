@@ -21,6 +21,8 @@ pub(super) fn sidebar_section(screen: Screen, restore_job: bool) -> Option<Scree
         Screen::Advanced
         | Screen::Files
         | Screen::Wireless
+        | Screen::Modules
+        | Screen::ModuleDetail
         | Screen::FileInfo
         | Screen::Permissions
         | Screen::Editor

@@ -987,6 +987,97 @@ fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
     Ok(rows)
 }
 
+/// The Magisk modules under `/data/adb/modules`, each read from the
+/// `module.prop` it keeps. The data partition holds them: an error here is
+/// the page's to say, and is not a fault of a module.
+fn list_modules() -> Result<Vec<skyward_ui::app::ModuleRow>, String> {
+    use skyward_ui::app::ModuleRow;
+    let dir = Path::new("/data/adb/modules");
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => return Err(format!("read {}: {e:#}", dir.display())),
+    };
+    let mut rows = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        // A folder the module's own `module.prop` does not speak through is
+        // no module the owner knows: it is passed over rather than listed
+        // with no name to give it.
+        let Ok(prop) = fs::read_to_string(path.join("module.prop")) else { continue };
+        let mut row = ModuleRow {
+            id: entry.file_name().to_string_lossy().into_owned(),
+            name: String::new(),
+            version: String::new(),
+            author: String::new(),
+            description: String::new(),
+            enabled: !path.join("disable").exists(),
+            staged: Path::new("/data/adb/modules_update").join(entry.file_name()).exists(),
+        };
+        for line in prop.lines() {
+            let Some((key, value)) = line.split_once('=') else { continue };
+            match key.trim() {
+                "name" => row.name = value.trim().to_string(),
+                "version" => row.version = value.trim().to_string(),
+                "author" => row.author = value.trim().to_string(),
+                "description" => row.description = value.trim().to_string(),
+                _ => {}
+            }
+        }
+        if row.name.is_empty() {
+            row.name = row.id.clone();
+        }
+        rows.push(row);
+    }
+    rows.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(rows)
+}
+
+/// Turn the module `id` on or off: its `disable` file is what stands for a
+/// module being off, and taking it away is what turns one back on.
+fn toggle_module(id: &str, enable: bool) -> Result<()> {
+    let folder = Path::new("/data/adb/modules").join(id);
+    let path = folder.join("disable");
+    // The folder itself is what says the module is there at all: one whose
+    // files went with a remount, or was never on this partition, has no
+    // switch to throw, and a NotFound of the file alone would be read as one
+    // that needed no throwing.
+    ensure!(folder.is_dir(), "the module {id} is not where it is kept");
+    if enable {
+        match fs::remove_file(&path) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e).with_context(|| format!("turn {id} on")),
+        }
+    }
+    fs::write(&path, b"").with_context(|| format!("turn {id} off"))
+}
+
+/// Take the module `id` away: its folder under `/data/adb/modules`, and the
+/// one an update waiting for it keeps under `modules_update`, so that the
+/// next start does not put it back.
+fn remove_module(id: &str) -> Result<()> {
+    // The id is the folder's own name, and nothing else: a name that could
+    // lead out of the modules folder is refused rather than joined.
+    ensure!(!id.is_empty() && !id.contains('/') && id != "." && id != "..", "{id:?} is not a module's name");
+    let folder = Path::new("/data/adb/modules").join(id);
+    ensure!(folder.is_dir(), "the module {id} is not where it is kept");
+    fs::remove_dir_all(&folder).with_context(|| format!("remove {}", folder.display()))?;
+    // An update waiting for a module that is gone would put it back at the
+    // next start; it goes with it. A folder that will not go is not the
+    // module's own failure: what was asked for is done.
+    let staged = Path::new("/data/adb/modules_update").join(id);
+    if staged.is_dir()
+        && let Err(e) = fs::remove_dir_all(&staged)
+    {
+        let _ = skyward_sys::kmsg(&format!("the update waiting for {id} is not removed: {e:#}"));
+    }
+    skyward_sys::kmsg(&format!("the module {id} is removed"))?;
+    Ok(())
+}
+
 /// What the phone's boot control holds of the slots, or why it cannot be
 /// asked.
 fn read_slots() -> Result<skyward_vab::BootSlots, String> {
@@ -2774,6 +2865,17 @@ impl Pages<'_> {
             }
             Effect::Cancel => self.cancel_install(now)?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
+            Effect::ListModules => self.app.set_modules(list_modules()),
+            // A module switched, or taken away, is read again after: what the
+            // page shows is what the phone holds, not what it was asked for.
+            Effect::ToggleModule { id, enable } => {
+                self.app.module_toggled(toggle_module(&id, enable).map_err(|e| format!("{e:#}")), now);
+                self.app.set_modules(list_modules());
+            }
+            Effect::DeleteModule { id } => {
+                self.app.module_removed(remove_module(&id).map_err(|e| format!("{e:#}")), now);
+                self.app.set_modules(list_modules());
+            }
             Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
             Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
             Effect::ReadSystems => self.systems()?.send(systems::Task::Read),

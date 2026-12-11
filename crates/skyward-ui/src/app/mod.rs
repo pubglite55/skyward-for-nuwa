@@ -44,6 +44,7 @@ mod input;
 mod install;
 mod keys;
 mod manager;
+mod modules;
 mod mount;
 mod nav;
 mod power;
@@ -70,6 +71,7 @@ pub use filesystem::*;
 pub use frame::*;
 pub use install::*;
 pub use manager::*;
+pub use modules::*;
 pub use mount::*;
 pub use prefs::*;
 pub use reboot::*;
@@ -92,6 +94,10 @@ pub enum Screen {
     Wipe,
     /// Mounting and unmounting the slot's partitions.
     Mount,
+    /// The Magisk modules under the data partition, each with its switch.
+    Modules,
+    /// One of them: what it says of itself, and its switch.
+    ModuleDetail,
     Install,
     /// A place's folders and the files in them that can be installed, to
     /// choose one.
@@ -231,6 +237,8 @@ pub enum Confirm {
     RemoveSystem,
     /// Install the system the installer holds with the room chosen.
     InstallSystem,
+    /// Take the module the detail page shows away.
+    DeleteModule,
 }
 
 /// What a control does when touched.
@@ -253,6 +261,13 @@ pub enum Action {
     Slider(Slider),
     /// Mount or unmount the mount page's partition at this index.
     MountToggle(usize),
+    /// Turn the module at this place in the list on or off.
+    ModuleToggle(usize),
+    /// Open the page of the module at this place in the list.
+    ModuleDetail(usize),
+    /// Ask whether to take the module the detail page shows away, and show
+    /// the slide that does it.
+    AskDeleteModule,
     /// A swipe-to-confirm track; dragging the knob to the far end confirms.
     Confirm(Confirm),
     /// The pattern grid on the unlock page.
@@ -455,6 +470,15 @@ pub enum Effect {
     Cancel,
     /// Read the slot's partitions for the mount page, which has just opened.
     ReadMounts,
+    /// Read the Magisk modules under `/data/adb/modules`, telling what they
+    /// are with [`App::set_modules`].
+    ListModules,
+    /// Turn the module `id` on or off, telling how it went with
+    /// [`App::module_toggled`].
+    ToggleModule { id: String, enable: bool },
+    /// Take the module `id` away, telling how it went with
+    /// [`App::module_removed`].
+    DeleteModule { id: String },
     /// Read what the boot control holds of the slots, telling it with
     /// [`App::set_boot_slots`].
     ReadSlots,

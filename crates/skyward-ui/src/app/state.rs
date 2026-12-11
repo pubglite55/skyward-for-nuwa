@@ -79,6 +79,16 @@ pub struct State {
     /// it could not.
     pub mounts: Result<Vec<MountRow>, String>,
     pub mount_failure: Option<MountFailure>,
+    /// The Magisk modules under `/data/adb/modules`, and why there are none.
+    pub modules: Result<Vec<ModuleRow>, String>,
+    /// The module the detail page shows, by its place in [`Self::modules`].
+    pub selected_module: usize,
+    /// Whether the module page has been asked to take its module away, and
+    /// is showing the slide that does it.
+    pub asking_delete_module: bool,
+    /// A module switch that could not be changed, or a module that could
+    /// not be taken away: what it said.
+    pub module_failure: Option<String>,
     /// Which of [`BACKUP_PARTS`] a backup takes.
     pub backup: [bool; 5],
     /// Where a backup goes.
@@ -247,6 +257,10 @@ impl Default for State {
             reflash: None,
             mounts: Ok(Vec::new()),
             mount_failure: None,
+            modules: Ok(Vec::new()),
+            selected_module: 0,
+            asking_delete_module: false,
+            module_failure: None,
             backup: [true, true, false, false, true],
             backup_to: Place::Storage,
             compress: false,

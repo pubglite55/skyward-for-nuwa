@@ -109,6 +109,22 @@ impl App {
                 let base = row.base.clone();
                 return vec![if row.mounted { Effect::Unmount(base) } else { Effect::Mount(base) }];
             }
+            Action::ModuleToggle(i) => {
+                if self.state.module_failure.take().is_some() {
+                    self.refresh();
+                }
+                let row = &self.state.modules.as_ref().expect("a module toggled is one the page lists")[i];
+                return vec![Effect::ToggleModule { id: row.id.clone(), enable: !row.enabled }];
+            }
+            Action::ModuleDetail(i) => {
+                self.state.selected_module = i;
+                self.state.asking_delete_module = false;
+                self.open(Screen::ModuleDetail);
+            }
+            Action::AskDeleteModule => {
+                self.state.asking_delete_module = true;
+                self.refresh();
+            }
             Action::RebootTarget(i) => {
                 self.state.reboot = i;
                 self.refresh();
@@ -809,6 +825,19 @@ impl App {
                 }
             }
             Confirm::DeleteEntry => fx.push(Effect::Delete(self.entry_path())),
+            // The module the detail page shows goes, and the list it
+            // belongs to is read again with it, so the page that comes
+            // back does not name a module that is gone.
+            Confirm::DeleteModule => {
+                let Some(m) = self.state.modules.as_ref().ok().and_then(|m| m.get(self.state.selected_module)) else {
+                    self.state.asking_delete_module = false;
+                    return Vec::new();
+                };
+                let id = m.id.clone();
+                self.state.asking_delete_module = false;
+                self.state.selected_module = 0;
+                fx.push(Effect::DeleteModule { id });
+            }
             // The partition has to be open; whether its users have unlocked
             // their own files makes no difference.
             Confirm::Relabel => match self.state.data {

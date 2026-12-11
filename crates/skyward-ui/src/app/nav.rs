@@ -144,6 +144,13 @@ impl App {
         let l = self.state.lang;
         match screen {
             Screen::Mount => self.state.mount_failure = None,
+            // A module switch that could not be changed, and a slide that
+            // was not finished, go with the pages they were on.
+            Screen::Modules => self.state.module_failure = None,
+            Screen::ModuleDetail => {
+                self.state.module_failure = None;
+                self.state.asking_delete_module = false;
+            }
             // A slot picked and not switched to is put down.
             Screen::Slot => self.state.next_slot = None,
             // So is a system; the page stays while the boot partitions are
@@ -325,6 +332,7 @@ impl App {
     pub(super) fn arrive_at(&mut self, s: Screen) -> Vec<Effect> {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
+            Screen::Modules => vec![Effect::ListModules],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
             Screen::Systems => vec![Effect::ReadSystems],

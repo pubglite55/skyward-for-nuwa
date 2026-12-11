@@ -67,6 +67,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Reboot => reboot(cx),
         Screen::Wipe => wipe(cx),
         Screen::Mount => mount(cx),
+        Screen::Modules => modules(cx),
+        Screen::ModuleDetail => module_detail(cx),
         Screen::Install => install(cx),
         Screen::Choose(place) => choose(cx, place),
         Screen::Installing => installing(cx),
@@ -138,6 +140,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::SwitchSystem => (confirm::SWITCH_AND_REBOOT, false),
         Confirm::RemoveSystem => (confirm::REMOVE, true),
         Confirm::InstallSystem => (confirm::INSTALL, false),
+        Confirm::DeleteModule => (confirm::DELETE, true),
     };
     (s.lang.pick(label), danger)
 }
@@ -471,6 +474,115 @@ pub fn mount(cx: &Ctx) -> Frame {
     };
 
     Frame::new(t, fit(c, t, bottom), out, l.pick(texts::page::MOUNT), top)
+}
+
+/// The Magisk modules under the data partition: one card of rows, a switch
+/// on each, in the order the module manager the owner knows lists them. The
+/// modules live in `/data/adb/modules`, which the data partition holds when
+/// it is open; the page says so when it is not.
+pub fn modules(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let mut out = Vec::new();
+    let bottom = match &s.modules {
+        Err(why) => {
+            let y = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::modules::UNREADABLE)).trail(Trail::None)]).bottom;
+            widgets::footnote(&mut c, t, f, y, why)
+        }
+        Ok(modules) if modules.is_empty() => {
+            widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::modules::NONE)).trail(Trail::None)]).bottom
+        }
+        Ok(modules) => {
+            // Each row says how the module stands, as the module manager
+            // beside it does: one whose update waits for the next start says
+            // so, one turned off says so, and the rest say what they are.
+            let subs: Vec<String> = modules
+                .iter()
+                .map(|m| match (m.staged, m.enabled) {
+                    (true, _) => l.pick(texts::modules::NEXT_START).to_string(),
+                    (false, false) => l.pick(texts::modules::OFF).to_string(),
+                    (false, true) => texts::modules::by(l, &m.version, &m.author),
+                })
+                .collect();
+            let rows: Vec<Row> =
+                modules.iter().zip(&subs).map(|(m, sub)| Row::new(&m.name).subtitle(sub).trail(Trail::Switch(m.enabled))).collect();
+            let list = widgets::list(&mut c, t, f, top, &rows);
+            // Tapping the switch changes the module; tapping the rest of the
+            // row opens what it says of itself. The switch is the right end
+            // of each row.
+            out = list
+                .rows
+                .iter()
+                .zip(modules)
+                .enumerate()
+                .flat_map(|(i, (&rect, _))| {
+                    let switch = Rect { x: rect.x + rect.w - t.m.inner - t.m.switch_w, w: t.m.inner + t.m.switch_w, ..rect };
+                    let body = Rect { w: switch.x - rect.x, ..rect };
+                    [Hit { rect: switch, action: Action::ModuleToggle(i) }, Hit { rect: body, action: Action::ModuleDetail(i) }]
+                })
+                .collect();
+            match &s.module_failure {
+                Some(why) => widgets::footnote(&mut c, t, f, list.bottom, why),
+                None => list.bottom,
+            }
+        }
+    };
+    let y = widgets::footnote(&mut c, t, f, bottom + t.m.dp(12.0), l.pick(texts::modules::HINT));
+    Frame::new(t, fit(c, t, y), out, l.pick(texts::page::MODULES), top)
+}
+
+/// The module the module page shows: what it says of itself, its switch, and
+/// what takes it away.
+pub fn module_detail(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let mut out = Vec::new();
+    let title = l.pick(texts::page::MODULE);
+    let Some(m) = s.modules.as_ref().ok().and_then(|m| m.get(s.selected_module)) else {
+        return Frame::new(t, fit(c, t, top), out, title, top);
+    };
+    let sub = texts::modules::by(l, &m.version, &m.author);
+    let list = widgets::list(&mut c, t, f, top, &[Row::new(&m.name).subtitle(&sub)]);
+    let mut y = list.bottom;
+    if !m.description.is_empty() {
+        y = widgets::paragraph(&mut c, t, f, y + t.m.dp(12.0), &m.description);
+    }
+    // A module whose update waits for the next start has no switch here: what
+    // the phone would switch is not the module the next start puts in.
+    if !m.staged {
+        let toggle =
+            widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(texts::modules::ENABLED)).trail(Trail::Switch(m.enabled))]);
+        out.extend(hits(&toggle.rows, &[Action::ModuleToggle(s.selected_module)]));
+        y = toggle.bottom;
+    }
+    // Under the switch, what takes the module away: a module is a folder on
+    // the data partition, so removing it is a delete like the file page's,
+    // asked for the same way.
+    let remove = widgets::list(
+        &mut c,
+        t,
+        f,
+        y + t.m.card_gap,
+        &[Row::new(l.pick(texts::modules::DELETE)).tint(t.pal.danger).trail(Trail::None)],
+    );
+    out.extend(hits(&remove.rows, &[Action::AskDeleteModule]));
+    let mut y = remove.bottom;
+    if s.asking_delete_module {
+        let what = texts::modules::delete_ask(l, &m.name);
+        let said = widgets::footnote(&mut c, t, f, y + t.m.dp(12.0), &what);
+        let (label, danger) = confirm_label(Confirm::DeleteModule, s);
+        let track = widgets::confirm(&mut c, t, f, said + t.m.dp(24.0), label, danger, s.confirm);
+        out.push(Hit { rect: track, action: Action::Confirm(Confirm::DeleteModule) });
+        y = track.y + track.h;
+    }
+    y = match &s.module_failure {
+        Some(why) => widgets::footnote(&mut c, t, f, y + t.m.dp(12.0), why),
+        None => y,
+    };
+    let y = widgets::footnote(&mut c, t, f, y + t.m.dp(12.0), l.pick(texts::modules::TAKES_EFFECT));
+    Frame::new(t, fit(c, t, y), out, title, top)
 }
 
 /// Who made the recovery, as the About page names them under its version:
@@ -1937,6 +2049,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(texts::page::FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(texts::page::LOGS)).icon(ORANGE, Icon::Log),
+        Row::new(l.pick(texts::page::MODULES)).icon(PURPLE, Icon::Layers),
         Row::new(l.pick(texts::page::UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
     let out = hits(&tools.rows, &[
@@ -1946,6 +2059,7 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
+        Action::Open(Screen::Modules),
         Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(texts::page::ADVANCED), top)
