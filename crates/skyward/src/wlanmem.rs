@@ -7,6 +7,9 @@
 //! password is kept at all, are the pages' switches, kept with the rest of
 //! the settings; this is only the network and the password itself.
 
+// The pages upstream re-shaped in its 0.5 line do not call this yet: what
+// was kept here is this fork's own, and is wired back into them next.
+#![allow(dead_code)]
 use crate::settings::with_metadata;
 use anyhow::{Context, Result};
 use std::fs::{self, File};
