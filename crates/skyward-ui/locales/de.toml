@@ -395,6 +395,10 @@ changed_sent = "Die Datei hat sich beim Senden geändert. Sende sie noch einmal.
 changed_read = "Die Datei hat sich beim Lesen geändert. Wähle sie noch einmal aus."
 
 [wlan]
+connect_by_itself = "Selbst verbinden"
+connect_by_itself_note = "Schaltet beim nächsten Start WLAN ein und verbindet mit dem letzten Netz"
+keep_password = "Passwort aufbewahren"
+keep_password_note = "Bewahrt das letzte Netz und sein Passwort auf"
 turn_on_note = "Wenn aktiviert, können Systemupdates und neue Versionen von Skyward über WLAN heruntergeladen werden."
 cant_turn_on = "WLAN konnte nicht eingeschaltet werden: {why}"
 turning_on_wlan = "WLAN wird eingeschaltet"
@@ -611,6 +615,9 @@ both_slots = "Die neue Version kommt in die recovery-Partition des Slots, der al
 reboot_to_use = "Starte nach dem Update ins Recovery neu, um die neue Version zu nutzen."
 
 [settings]
+security = "Sicherheit"
+remember = "Displaysperre merken"
+remember_note = "Wenn an, wird die Displaysperre in /metadata aufbewahrt, sodass der nächste Start deine Dateien ohne Nachfrage öffnet. Schalte es aus, wenn jemand anders das Telefon bekommen könnte."
 light_mode = "Heller Modus"
 dark_mode = "Dunkler Modus"
 brightness = "Helligkeit"
@@ -665,6 +672,7 @@ free_of = "{free} frei von {total}"
 total_unmounted = "{total} gesamt · data-Partition nicht eingehängt"
 
 [decrypt]
+kept_stale = "Das aufbewahrte Passwort funktioniert nicht mehr. Gib es erneut ein."
 data_partition = "data-Partition entschlüsseln"
 reading_lock = "Displaysperre wird gelesen"
 decrypted = "Die data-Partition ist entschlüsselt"
@@ -871,6 +879,7 @@ in_about = "Einstellungen > Über das Telefon"
 in_specs = "Einstellungen > Über das Telefon > Alle Spezifikationen"
 
 [search.keys]
+remember = "merken passwort"
 wlan = "netzwerk internet drahtlos funknetz"
 dual_boot = "zweitsystem hauptsystem systemwechsel"
 install = "installieren flashen aufspielen"

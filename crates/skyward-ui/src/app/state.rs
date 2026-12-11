@@ -37,6 +37,9 @@ pub struct State {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// The screen lock is kept, so that the next start opens the users' own
+    /// files without asking for it.
+    pub remember: bool,
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
@@ -170,6 +173,11 @@ pub struct State {
     /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
     /// recovery does not bring up.
     pub wlan: Option<Wlan>,
+    /// The WLAN is brought up as the recovery starts, and joins the network
+    /// whose password is kept.
+    pub wlan_auto: bool,
+    /// The password of the network joined last is kept.
+    pub wlan_keep: bool,
     /// The network the password page is for, and what is typed there.
     pub joining: Option<Network>,
     /// The network the details page is of, as it was found.
@@ -211,6 +219,7 @@ impl Default for State {
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,
+            remember: false,
             reboot: 0,
             wipe: [false; WIPES.len()],
             cache_partition: false,
@@ -269,6 +278,8 @@ impl Default for State {
             part_work: None,
             update: Standing::None,
             wlan: None,
+            wlan_auto: false,
+            wlan_keep: false,
             joining: None,
             details: None,
             adding: None,

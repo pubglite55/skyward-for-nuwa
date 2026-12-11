@@ -401,6 +401,10 @@ changed_sent = "Файл змінився під час надсилання. Н
 changed_read = "Файл змінився під час читання. Виберіть його ще раз."
 
 [wlan]
+connect_by_itself = "Підключатися автоматично"
+connect_by_itself_note = "Вмикає Wi-Fi під час наступного запуску й підключається до останньої мережі"
+keep_password = "Зберігати пароль"
+keep_password_note = "Зберігає останню мережу та її пароль"
 turn_on_note = "Коли ввімкнено, оновлення системи та нові версії Skyward можна завантажувати через Wi-Fi."
 cant_turn_on = "Не вдалося ввімкнути Wi-Fi: {why}"
 turning_on_wlan = "Увімкнення Wi-Fi"
@@ -621,6 +625,9 @@ both_slots = "Нова версія записується в розділ recov
 reboot_to_use = "Після оновлення перезапустіть телефон у режим відновлення, щоб користуватися новою версією."
 
 [settings]
+security = "Безпека"
+remember = "Запам'ятати блокування екрана"
+remember_note = "Коли ввімкнено, блокування екрана зберігається в /metadata, і наступний запуск відкриває ваші файли, не питаючи. Вимкніть, якщо телефон може потрапити до іншого."
 light_mode = "Світла тема"
 dark_mode = "Темна тема"
 brightness = "Яскравість"
@@ -675,6 +682,7 @@ free_of = "Вільно {free} з {total}"
 total_unmounted = "Усього {total} · розділ data не змонтовано"
 
 [decrypt]
+kept_stale = "Збережений пароль більше не підходить. Введіть його знову."
 data_partition = "Розшифрувати розділ data"
 reading_lock = "Визначення типу блокування екрана"
 decrypted = "Розділ data розшифровано"
@@ -883,6 +891,7 @@ in_about = "Налаштування > Про телефон"
 in_specs = "Налаштування > Про телефон > Усі характеристики"
 
 [search.keys]
+remember = "zapamjataj parol"
 wlan = "merezha vaifai internet bezdrotova"
 dual_boot = "dvi systemy druha podviine zavantazhennia"
 install = "vstanovlennia vstanovyty proshyvka proshyty"

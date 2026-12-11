@@ -76,6 +76,9 @@ impl App {
                     Switch::Signature => &mut self.state.check_signature,
                     Switch::KeepRecovery => &mut self.state.keep_recovery,
                     Switch::ShowPassword => &mut self.state.show_password,
+                    Switch::Remember => &mut self.state.remember,
+                    Switch::WlanAuto => &mut self.state.wlan_auto,
+                    Switch::WlanKeep => &mut self.state.wlan_keep,
                     Switch::Wlan | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                 };
                 *on = !*on;
@@ -83,6 +86,15 @@ impl App {
                 self.refresh();
                 if switch == Switch::FileTransfer {
                     return vec![Effect::FileTransfer(now_on)];
+                }
+                if switch == Switch::Remember {
+                    return vec![Effect::Remember(now_on)];
+                }
+                if switch == Switch::WlanAuto {
+                    return vec![Effect::WlanAuto(now_on)];
+                }
+                if switch == Switch::WlanKeep {
+                    return vec![Effect::WlanKeep(now_on)];
                 }
             }
             Action::MountToggle(i) => {

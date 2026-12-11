@@ -457,6 +457,10 @@ changed_sent = "The file changed while it was sent. Send it again."
 changed_read = "The file changed while it was read. Choose it again."
 
 [wlan]
+connect_by_itself = "Connect by itself"
+connect_by_itself_note = "Turns Wi-Fi on at the next start and joins the network joined last"
+keep_password = "Keep the password"
+keep_password_note = "Keeps the network joined last and its password"
 turn_on_note = "When on, system updates and new versions of Skyward can download over Wi-Fi."
 cant_turn_on = "Couldn't turn on Wi-Fi: {why}"
 turning_on_wlan = "Turning on Wi-Fi"
@@ -694,6 +698,9 @@ both_slots = "The new version goes into the recovery partition of the slot that 
 reboot_to_use = "Once updated, reboot to recovery to use the new version."
 
 [settings]
+security = "Security"
+remember = "Remember the screen lock"
+remember_note = "When on, the screen lock is kept on /metadata, so the next start opens your files without asking. Turn it off where someone else may get the phone."
 light_mode = "Light mode"
 dark_mode = "Dark mode"
 brightness = "Brightness"
@@ -752,6 +759,7 @@ free_of = "{free} free of {total}"
 total_unmounted = "{total} in all · data partition not mounted"
 
 [decrypt]
+kept_stale = "The password kept no longer works. Enter it again."
 data_partition = "Decrypt the data partition"
 reading_lock = "Reading the screen lock"
 decrypted = "The data partition is decrypted"
@@ -990,6 +998,7 @@ in_specs = "Settings > About phone > All specs"
 # them in Latin ones. The English words answer in every language, so the
 # names every language borrows, such as adb and ota, are given here alone.
 [search.keys]
+remember = "remember password lock"
 wlan = "wifi wlan"
 dual_boot = "dualboot multiboot linux"
 install = "install"

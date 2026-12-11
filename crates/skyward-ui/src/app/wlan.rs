@@ -143,6 +143,20 @@ mod tests {
     }
 
     #[test]
+    fn the_wlan_comes_up_by_itself_and_keeps_the_password_where_the_switches_say() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.wlan = Some(Wlan { power: Power::Off, networks: Vec::new(), joined: None });
+        app.act(Action::Open(Screen::Wlan), 0);
+        assert!(!app.state.wlan_auto && !app.state.wlan_keep, "both off until turned on");
+        assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::WlanAuto)), [Effect::WlanAuto(true)]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::WlanKeep)), [Effect::WlanKeep(true)]);
+        assert!(app.state.wlan_auto && app.state.wlan_keep);
+        assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::WlanKeep)), [Effect::WlanKeep(false)], "turned off, what was kept goes");
+        assert!(!app.state.wlan_keep);
+    }
+
+    #[test]
     fn a_refused_password_is_asked_for_again_from_the_networks_row() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);

@@ -363,6 +363,10 @@ pub fn settings(cx: &Ctx) -> Frame {
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
     y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(texts::settings::FILE_TRANSFER_NOTE));
+    y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::SECURITY));
+    let security = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::REMEMBER)).icon(ORANGE, Icon::Lock).trail(Trail::Switch(s.remember))]);
+    out.extend(hits(&security.rows, &[Action::Toggle(Switch::Remember)]));
+    y = widgets::footnote(&mut c, t, f, security.bottom, l.pick(texts::settings::REMEMBER_NOTE));
     y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::DEBUGGING));
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
@@ -2463,7 +2467,22 @@ pub fn wlan(cx: &Ctx) -> Frame {
     let on = !matches!(w.power, Power::Off | Power::Failed(_));
     let switch = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(texts::page::WLAN)).trail(Trail::Switch(on))]);
     out.extend(hits(&switch.rows, &[Action::Toggle(Switch::Wlan)]));
-    let mut y = switch.bottom;
+    // Whether it is brought up by itself at the next start, and whether the
+    // password is kept, under the switch that turns it on.
+    let kept = widgets::list(
+        &mut c,
+        t,
+        f,
+        switch.bottom + t.m.card_gap,
+        &[
+            Row::new(l.pick(texts::wlan::CONNECT_BY_ITSELF))
+                .subtitle(l.pick(texts::wlan::CONNECT_BY_ITSELF_NOTE))
+                .trail(Trail::Switch(s.wlan_auto)),
+            Row::new(l.pick(texts::wlan::KEEP_PASSWORD)).subtitle(l.pick(texts::wlan::KEEP_PASSWORD_NOTE)).trail(Trail::Switch(s.wlan_keep)),
+        ],
+    );
+    out.extend(hits(&kept.rows, &[Action::Toggle(Switch::WlanAuto), Action::Toggle(Switch::WlanKeep)]));
+    let mut y = kept.bottom;
     match &w.power {
         Power::Off => y = widgets::footnote(&mut c, t, f, y, l.pick(texts::wlan::TURN_ON_NOTE)),
         Power::Failed(why) => y = widgets::footnote(&mut c, t, f, y, &texts::wlan::cant_turn_on(l, why)),

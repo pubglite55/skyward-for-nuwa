@@ -55,6 +55,15 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// The screen lock is kept, so that the next start opens the users' own
+    /// files without asking for it.
+    pub remember: bool,
+    /// The WLAN is brought up as the recovery starts, and joins the network
+    /// whose password is kept.
+    pub wlan_auto: bool,
+    /// The password of the network joined last is kept, so that the start
+    /// after this one joins it without asking.
+    pub wlan_keep: bool,
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
@@ -134,6 +143,9 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            remember: state.remember,
+            wlan_auto: state.wlan_auto,
+            wlan_keep: state.wlan_keep,
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
@@ -196,6 +208,9 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.remember = self.remember;
+        state.wlan_auto = self.wlan_auto;
+        state.wlan_keep = self.wlan_keep;
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
         state.backup = picked(&self.backup.parts, &PARTS);
@@ -328,6 +343,9 @@ mod tests {
             vibrate: false,
             vibration: 0.4,
             file_transfer: false,
+            remember: true,
+            wlan_auto: true,
+            wlan_keep: true,
             check_signature: true,
             keep_recovery: false,
             backup: [false, true, true, true, false],

@@ -29,8 +29,15 @@ pub enum Switch {
     /// over.
     KeepRecovery,
     Wlan,
+    /// Bring the WLAN up as the recovery starts.
+    WlanAuto,
+    /// Keep the password of the network joined last.
+    WlanKeep,
     /// Show the password typed rather than a dot for each character.
     ShowPassword,
+    /// Keep the screen lock, so that the next start opens the users' own
+    /// files without asking for it.
+    Remember,
     /// Keep the time zone the installed system is set to.
     SystemTimeZone,
 }
@@ -417,6 +424,24 @@ mod tests {
         assert_eq!(tap_at(&mut app, &f, &i, Action::Toggle(Switch::FileTransfer), 3000), [Effect::FileTransfer(true)]);
         app.file_transfer_failed(false, "无法开启文件传输", 4000);
         assert!(!app.state.file_transfer, "the switch shows how it stands");
+    }
+
+    #[test]
+    fn the_screen_lock_may_be_kept_from_the_settings_page() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        assert!(!app.state.remember, "off until turned on");
+        let (_, y) = spot(&mut app, &f, &i, Action::Toggle(Switch::Remember));
+        if y > H as f32 * 0.9 {
+            // The settings page is longer than the screen, and this row sits
+            // near its end: it is brought up to just above the bottom edge,
+            // which the page has the room above the debugging section to do.
+            scroll_to(&mut app, &f, y - H as f32 * 0.85, 0);
+        }
+        assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::Remember)), [Effect::Remember(true)]);
+        assert!(app.state.remember);
+        assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::Remember)), [Effect::Remember(false)], "turned off, what was kept goes");
+        assert!(!app.state.remember);
     }
 
     #[test]

@@ -392,6 +392,10 @@ changed_sent = "File berubah saat dikirim. Kirim lagi."
 changed_read = "File berubah saat dibaca. Pilih lagi."
 
 [wlan]
+connect_by_itself = "Sambung sendiri"
+connect_by_itself_note = "Menyalakan Wi-Fi saat awal berikutnya dan menyambung ke jaringan terakhir"
+keep_password = "Simpan kata sandi"
+keep_password_note = "Menyimpan jaringan terakhir dan kata sandinya"
 turn_on_note = "Jika aktif, update sistem dan versi baru Skyward dapat didownload melalui Wi-Fi."
 cant_turn_on = "Tidak dapat mengaktifkan Wi-Fi: {why}"
 turning_on_wlan = "Mengaktifkan Wi-Fi"
@@ -606,6 +610,9 @@ both_slots = "Versi baru ditulis ke partisi recovery slot yang digunakan pada bo
 reboot_to_use = "Setelah diupdate, mulai ulang ke recovery untuk menggunakan versi baru."
 
 [settings]
+security = "Keamanan"
+remember = "Ingat kunci layar"
+remember_note = "Saat aktif, kunci layar disimpan di /metadata sehingga awal berikutnya membuka berkas Anda tanpa bertanya. Matikan bila orang lain bisa memegang ponsel ini."
 light_mode = "Mode terang"
 dark_mode = "Mode gelap"
 brightness = "Kecerahan"
@@ -660,6 +667,7 @@ free_of = "{free} kosong dari {total}"
 total_unmounted = "Total {total} · partisi data tidak di-mount"
 
 [decrypt]
+kept_stale = "Kata sandi yang disimpan tidak berlaku lagi. Masukkan lagi."
 data_partition = "Dekripsi partisi data"
 reading_lock = "Membaca kunci layar"
 decrypted = "Partisi data sudah didekripsi"
@@ -865,6 +873,7 @@ in_about = "Setelan > Tentang ponsel"
 in_specs = "Setelan > Tentang ponsel > Semua spesifikasi"
 
 [search.keys]
+remember = "ingat sandi"
 wlan = "jaringan nirkabel internet"
 dual_boot = "sistem kedua ganda beralih"
 install = "instal pasang paket"

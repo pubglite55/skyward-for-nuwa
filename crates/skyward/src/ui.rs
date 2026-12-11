@@ -1,4 +1,5 @@
 use crate::backup;
+use crate::credential;
 use crate::decrypt::{self, Decryptor};
 use crate::filework;
 use crate::haptics::Haptics;
@@ -15,6 +16,7 @@ use crate::systems;
 use crate::updates;
 use crate::wipe::{self, Eraser, Step};
 use crate::wlan;
+use crate::wlanmem;
 use anyhow::{anyhow, ensure, Context, Result};
 use skyward_block::fsck::Fixed;
 use skyward_block::{fstab, mount, probe};
@@ -1052,6 +1054,57 @@ fn wlan_worker(w: &Option<wlan::Worker>) -> Result<&wlan::Worker> {
     w.as_ref().context("the phone's WLAN is not brought up")
 }
 
+/// The network whose password is kept, and the password joined with on this
+/// run: once the WLAN is up and the scan has found it, the network kept is
+/// joined by itself; once a network takes the password joined with, that
+/// password is kept where the pages say to keep it; and one that refuses it
+/// has what was kept dropped.
+fn kept_network(
+    app: &App,
+    wlan: &Option<wlan::Worker>,
+    kept: &mut Option<wlanmem::Saved>,
+    joining: &mut Option<(Vec<u8>, String)>,
+) -> Result<()> {
+    let Some(state) = app.state.wlan.as_ref() else { return Ok(()) };
+    if let Some((ssid, password)) = joining.clone() {
+        let stage = state.joined.as_ref().filter(|j| j.ssid == ssid).map(|j| j.stage.clone());
+        match stage {
+            Some(Joining::Connected(_)) => {
+                // Kept where the pages say to keep it, unless what is on the
+                // file is this password already. The password stays in hand
+                // for the rest of the run, so that the switch, turned on
+                // later, keeps this network too.
+                if app.state.wlan_keep && kept.as_ref().is_none_or(|k| k.ssid != ssid || k.password != password) {
+                    wlanmem::save(&ssid, &password)?;
+                    *kept = Some(wlanmem::Saved { ssid, password });
+                }
+            }
+            Some(Joining::WrongPassword) => {
+                *joining = None;
+                if kept.as_ref().is_some_and(|k| k.ssid == ssid) {
+                    wlanmem::forget()?;
+                    *kept = None;
+                    skyward_sys::kmsg("the password kept was refused, so it is dropped")?;
+                }
+            }
+            Some(Joining::Failed) => *joining = None,
+            _ => {}
+        }
+    }
+    // The network kept, joined once the WLAN is up and the scan has found
+    // it: its security is the one the scan shows.
+    if let (Some(k), WlanPower::On, None) = (kept.as_ref(), &state.power, &state.joined)
+        && let Some(n) = state.networks.iter().find(|n| n.ssid == k.ssid)
+        && let Some(worker) = wlan
+    {
+        skyward_sys::kmsg(&format!("joining {} with the password kept", n.name))?;
+        worker.send(wlan::Command::Join { ssid: n.ssid.clone(), name: n.name.clone(), security: n.security, password: k.password.clone() });
+        *joining = Some((n.ssid.clone(), k.password.clone()));
+        *kept = None;
+    }
+    Ok(())
+}
+
 /// The installed system, as the update server is told of it.
 fn installed(cfg: &DeviceConfig, info: &skyward_info::DeviceInfo) -> Result<Installed> {
     let slot = info.slot.context("only an A/B phone is updated")?;
@@ -1215,6 +1268,13 @@ struct Pages<'a> {
     /// and the users whose own files are still closed once it is open.
     decryptor: Option<Decryptor>,
     closed: Vec<Closed>,
+    /// What opened the users' own files, kept from an earlier start when the
+    /// pages are set to keep it, tried before the page asks for it; and what
+    /// was typed at the screen lock this time, to be kept where the pages say
+    /// to keep it, while it is the phone's own that is being checked.
+    kept_code: Option<Vec<u8>>,
+    typed: Option<String>,
+    trying_kept: bool,
     /// Work on whole partitions under way.
     part_worker: Option<partwork::Worker>,
     /// Copying, moving or deleting under way.
@@ -1238,6 +1298,10 @@ struct Pages<'a> {
     servers: Servers,
     /// The WLAN, on a phone whose driver the recovery brings up.
     wlan: Option<wlan::Worker>,
+    /// The network whose password is kept, joined as the WLAN comes up, and
+    /// the password joined with on this run, kept once the network takes it.
+    kept_wlan: Option<wlanmem::Saved>,
+    joining_kept: Option<(Vec<u8>, String)>,
     scanned_at: Instant,
     /// Asking the update server, and downloading the full package.
     checker: Option<updates::Worker>,
@@ -1445,6 +1509,9 @@ impl<'a> Pages<'a> {
             rescue_erasing: false,
             decryptor: None,
             closed: Vec::new(),
+            kept_code: None,
+            typed: None,
+            trying_kept: false,
             part_worker: None,
             worker: None,
             relabeler: None,
@@ -1455,6 +1522,8 @@ impl<'a> Pages<'a> {
             switched: false,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
+            kept_wlan: None,
+            joining_kept: None,
             scanned_at: Instant::now(),
             checker: None,
             downloader: None,
@@ -1572,8 +1641,18 @@ impl<'a> Pages<'a> {
             }
             self.app.set_update(standing);
         }
-        // The WLAN starts off. Without the bundle of the vendor interface's
-        // libraries the supplicant does not start, and the WLAN page says why.
+        // What opens the users' own files, when the pages are set to keep
+        // it: tried at once when the data partition opens, before the page
+        // asks for it.
+        if self.app.state.remember {
+            match credential::read() {
+                Ok(code) => self.kept_code = code,
+                Err(e) => skyward_sys::kmsg(&format!("the credential kept was not read: {e:#}"))?,
+            }
+        }
+        // The WLAN starts off, or comes up by itself where the pages are set
+        // to have it. Without the bundle of the vendor interface's libraries
+        // the supplicant does not start, and the WLAN page says why.
         if let Some(w) = &cfg.wlan {
             self.app.state.wlan = Some(Wlan::default());
             let modules = cfg.modules.sources.iter().map(|s| skyward_modules::source_dir(s)).collect::<Result<Vec<_>>>()?;
@@ -1582,6 +1661,12 @@ impl<'a> Pages<'a> {
                 None
             });
             self.wlan = Some(wlan::Worker::start(w.clone(), modules, libraries, self.servers.clone())?);
+            // The network whose password is kept, joined once the scan finds
+            // it.
+            self.kept_wlan = wlanmem::read();
+            if self.app.state.wlan_auto {
+                wlan_worker(&self.wlan)?.send(wlan::Command::On);
+            }
         }
         self.scanned_at = Instant::now();
         self.app.state.update_server = cfg.update.is_some();
@@ -2233,6 +2318,7 @@ impl Pages<'_> {
         if let Some((told, traffic)) = self.wlan.as_ref().map(wlan::Worker::told) {
             if let Some(w) = told {
                 self.app.set_wlan(w);
+                kept_network(&self.app, &self.wlan, &mut self.kept_wlan, &mut self.joining_kept)?;
             }
             if let Some(t) = traffic {
                 self.app.set_traffic(t);
@@ -2376,6 +2462,18 @@ impl Pages<'_> {
                 }
                 self.closed = opening.closed;
                 show_closed(&mut self.app, &self.closed)?;
+                // What was kept is tried before the page is asked for it, so
+                // that a start of a phone set to keep it opens the files on
+                // its own.
+                if self.app.state.remember
+                    && !self.closed.is_empty()
+                    && let (Some(code), Some(user)) = (self.kept_code.clone(), self.closed.iter().find(|c| !c.made_up).map(|c| c.user))
+                {
+                    self.trying_kept = true;
+                    self.app.data_checking();
+                    let job = decrypt::Job::Unlock { closed: self.closed.clone(), user, credential: code };
+                    self.decryptor = Some(Decryptor::start(job)?);
+                }
                 follow_system_zone(&mut self.app, kept_time_zone()?.as_deref(), &self.info)?;
             }
             decrypt::Ended::Opened(Err(why)) => {
@@ -2390,12 +2488,42 @@ impl Pages<'_> {
                 self.app.data_failed(why);
             }
             decrypt::Ended::Unlocked(Ok(still)) => {
+                let from_kept = std::mem::take(&mut self.trying_kept);
+                if from_kept && still.iter().any(|c| !c.made_up) {
+                    // What the phone kept did not open them after all: it is
+                    // dropped, and the page asks for one.
+                    self.kept_code = None;
+                    credential::forget()?;
+                    skyward_sys::kmsg("what was kept no longer opens the files, and is dropped")?;
+                } else if !from_kept
+                    && self.app.state.remember
+                    && let Some(code) = self.typed.take()
+                {
+                    // What was typed this time opened them, and the pages say
+                    // to keep it for the next start.
+                    credential::keep(code.as_bytes())?;
+                    self.kept_code = Some(code.into_bytes());
+                    skyward_sys::kmsg("the screen lock is kept for the next start")?;
+                }
+                self.typed = None;
                 self.closed = still;
                 show_closed(&mut self.app, &self.closed)?;
             }
             decrypt::Ended::Unlocked(Err(why)) => {
-                skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
-                self.app.unlock_failed(why, now);
+                let from_kept = std::mem::take(&mut self.trying_kept);
+                self.typed = None;
+                if from_kept {
+                    // What was kept is what did not open them: it is dropped,
+                    // and the page asks for a screen lock.
+                    self.kept_code = None;
+                    credential::forget()?;
+                    skyward_sys::kmsg(&format!("what was kept no longer opens the files, and is dropped: {why}"))?;
+                    show_closed(&mut self.app, &self.closed)?;
+                    self.app.kept_stale(now);
+                } else {
+                    skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;
+                    self.app.unlock_failed(why, now);
+                }
             }
         }
         // Screenshots taken while internal storage was closed go into
@@ -2601,8 +2729,22 @@ impl Pages<'_> {
             }
             Effect::Unlock { user, code } => {
                 ensure!(self.decryptor.is_none(), "the data partition is being opened already");
+                self.trying_kept = false;
+                self.typed = Some(code.clone());
                 let job = decrypt::Job::Unlock { closed: self.closed.clone(), user, credential: code.into_bytes() };
                 self.decryptor = Some(Decryptor::start(job)?);
+            }
+            // Turning the keeping on says nothing yet: there is nothing to
+            // keep until a screen lock opens the files. Turning it off drops
+            // what was kept.
+            Effect::Remember(on) => {
+                if on {
+                    skyward_sys::kmsg("the screen lock is to be kept from the next one that opens the files")?;
+                } else {
+                    self.kept_code = None;
+                    credential::forget()?;
+                    skyward_sys::kmsg("the screen lock kept is dropped")?;
+                }
             }
             Effect::ReadDir(folder) => list(&mut self.app, folder)?,
             Effect::ReadPlace(place, folder) => list_place(&mut self.app, place, folder)?,
@@ -2643,14 +2785,52 @@ impl Pages<'_> {
                 self.merger = Some(merge::Merger::start(slot, true)?);
             }
             Effect::Wlan(on) => wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off }),
+            // The WLAN comes up by itself from the next start on; it is
+            // brought up now too, so that the switch does something at once,
+            // and the network kept is joined as it comes up.
+            Effect::WlanAuto(on) => {
+                if on {
+                    if self.app.state.wlan.as_ref().is_some_and(|w| matches!(w.power, WlanPower::Off | WlanPower::Failed(_))) {
+                        wlan_worker(&self.wlan)?.send(wlan::Command::On);
+                    }
+                    self.kept_wlan = wlanmem::read();
+                }
+            }
+            // The password is kept from the next join on; turned off, what
+            // was kept goes with it. A network joined already in this run has
+            // its password still in hand, so turning the switch on keeps that
+            // one at once.
+            Effect::WlanKeep(on) => {
+                if on {
+                    if let Some((ssid, password)) = &self.joining_kept {
+                        wlanmem::save(ssid, password)?;
+                        self.kept_wlan = Some(wlanmem::Saved { ssid: ssid.clone(), password: password.clone() });
+                    }
+                } else {
+                    wlanmem::forget()?;
+                    self.kept_wlan = None;
+                    self.joining_kept = None;
+                }
+            }
             Effect::ScanWlan => {
                 self.scanned_at = Instant::now();
                 wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
             }
             Effect::JoinWlan { ssid, name, security, password } => {
-                wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0 })
+                // The password stays in hand for the rest of the run, so that
+                // the switch that keeps it, turned on before or after the
+                // network takes it, keeps this one.
+                let secret = password.0;
+                self.joining_kept = Some((ssid.clone(), secret.clone()));
+                wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: secret })
             }
-            Effect::LeaveWlan => wlan_worker(&self.wlan)?.send(wlan::Command::Leave),
+            // Left by hand, it is not joined again behind the user's back;
+            // the file keeps it for the next start.
+            Effect::LeaveWlan => {
+                self.kept_wlan = None;
+                self.joining_kept = None;
+                wlan_worker(&self.wlan)?.send(wlan::Command::Leave)
+            }
             Effect::CheckUpdate => self.check_update()?,
             Effect::Download(release) => self.download(release, now)?,
             Effect::StopDownload => self.downloader.as_ref().context("there is no download to stop")?.stop(),

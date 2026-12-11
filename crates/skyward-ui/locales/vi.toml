@@ -395,6 +395,10 @@ changed_sent = "Tệp đã thay đổi trong lúc gửi. Hãy gửi lại."
 changed_read = "Tệp đã thay đổi trong lúc đọc. Hãy chọn lại."
 
 [wlan]
+connect_by_itself = "Tự kết nối"
+connect_by_itself_note = "Bật Wi-Fi ở lần khởi động sau và kết nối với mạng gần nhất"
+keep_password = "Lưu mật khẩu"
+keep_password_note = "Lưu mạng kết nối gần nhất và mật khẩu của mạng đó"
 turn_on_note = "Khi bật, có thể tải bản cập nhật hệ thống và phiên bản mới của Skyward qua Wi-Fi."
 cant_turn_on = "Không bật được Wi-Fi: {why}"
 turning_on_wlan = "Đang bật Wi-Fi"
@@ -611,6 +615,9 @@ both_slots = "Phiên bản mới được ghi vào phân vùng recovery của kh
 reboot_to_use = "Sau khi cập nhật, hãy khởi động lại vào recovery để dùng phiên bản mới."
 
 [settings]
+security = "Bảo mật"
+remember = "Ghi nhớ khóa màn hình"
+remember_note = "Khi bật, khóa màn hình được lưu trong /metadata để lần khởi động sau tự mở tệp của bạn mà không hỏi. Hãy tắt nếu người khác có thể lấy máy này."
 light_mode = "Chế độ sáng"
 dark_mode = "Chế độ tối"
 brightness = "Độ sáng"
@@ -665,6 +672,7 @@ free_of = "Còn trống {free} trên tổng {total}"
 total_unmounted = "Tổng {total} · phân vùng data chưa gắn kết"
 
 [decrypt]
+kept_stale = "Mật khẩu đã lưu không còn dùng được. Hãy nhập lại."
 data_partition = "Giải mã phân vùng data"
 reading_lock = "Đang đọc kiểu khóa màn hình"
 decrypted = "Phân vùng data đã được giải mã"
@@ -871,6 +879,7 @@ in_about = "Cài đặt > Về điện thoại"
 in_specs = "Cài đặt > Về điện thoại > Tất cả thông số"
 
 [search.keys]
+remember = "ghinho matkhau"
 wlan = "mang khongday khong day"
 dual_boot = "khoidongkep khoi dong kep haihethong"
 install = "caidat cai dat flash"

@@ -7,9 +7,9 @@
 //! password is kept at all, are the pages' switches, kept with the rest of
 //! the settings; this is only the network and the password itself.
 
-// The pages upstream re-shaped in its 0.5 line do not call this yet: what
-// was kept here is this fork's own, and is wired back into them next.
-#![allow(dead_code)]
+// The pages upstream re-shaped in its 0.5 line call this again from their
+// own WLAN page: the switches there say whether it comes up by itself and
+// whether the password is kept.
 use crate::settings::with_metadata;
 use anyhow::{Context, Result};
 use std::fs::{self, File};
@@ -29,7 +29,7 @@ pub struct Saved {
 
 /// The network kept, if the phone keeps one.
 pub fn read() -> Option<Saved> {
-    let text = fs::read_to_string(FILE).ok()?;
+    let text = with_metadata(|| Ok(fs::read_to_string(FILE).ok())).ok().flatten()?;
     parse(&text)
 }
 

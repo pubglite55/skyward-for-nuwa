@@ -75,6 +75,15 @@ impl App {
         self.refresh();
     }
 
+    /// The screen lock is being checked without the page having taken it:
+    /// a credential the phone kept is being tried.
+    pub fn data_checking(&mut self) {
+        if let Data::Locked { checking, .. } = &mut self.state.data {
+            *checking = true;
+        }
+        self.refresh();
+    }
+
     /// What the user entered did not open their own files: the page asks
     /// again and says why.
     pub fn unlock_failed(&mut self, why: String, now: u64) {
@@ -83,6 +92,16 @@ impl App {
         }
         self.refresh();
         self.report(&why, now);
+    }
+
+    /// What the phone kept no longer opens the user's own files: the page
+    /// asks for a screen lock again, and says what was kept is of no use.
+    pub fn kept_stale(&mut self, now: u64) {
+        if let Data::Locked { checking, .. } = &mut self.state.data {
+            *checking = false;
+        }
+        self.refresh();
+        self.report(self.state.lang.pick(texts::decrypt::KEPT_STALE), now);
     }
 
     /// Open the data partition, the decrypt page saying so meanwhile.
@@ -215,6 +234,19 @@ mod tests {
         app.data_waiting(Some((0, Keys::Digits)));
         assert!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)).is_empty());
         assert_eq!(app.deadline(0), Some(TOAST_MS), "the page says to type one first");
+    }
+
+    #[test]
+    fn a_credential_the_phone_kept_is_tried_without_the_page_asking_first() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        app.data_waiting(Some((0, Keys::Digits)));
+        app.data_checking();
+        assert_eq!(app.state.data, Data::Locked { user: 0, keys: Keys::Digits, checking: true });
+        assert!(!keys_shown(&mut app, &f, &i), "nothing is taken while what was kept is checked");
+        app.kept_stale(0);
+        assert!(keys_shown(&mut app, &f, &i), "of no use, what was kept leaves the page asking");
+        assert_eq!(app.deadline(0), Some(TOAST_MS), "and says so");
     }
 
     #[test]

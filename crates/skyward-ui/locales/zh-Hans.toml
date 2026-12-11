@@ -392,6 +392,10 @@ changed_sent = "文件在发送过程中被修改，请重新发送。"
 changed_read = "文件在读取过程中被修改，请重新选择。"
 
 [wlan]
+connect_by_itself = "自动连接"
+connect_by_itself_note = "开机时开启 WLAN，并连接上次的网络"
+keep_password = "记住密码"
+keep_password_note = "记住上次连接的网络和密码"
 turn_on_note = "开启后，可连接 WLAN 下载系统更新和 Skyward 新版本。"
 cant_turn_on = "无法开启 WLAN：{why}"
 turning_on_wlan = "正在开启 WLAN"
@@ -606,6 +610,9 @@ both_slots = "新版本将写入下次启动所用槽位的 recovery 分区；�
 reboot_to_use = "更新完成后，重启到恢复模式即可使用新版本。"
 
 [settings]
+security = "安全"
+remember = "记住锁屏密码"
+remember_note = "开启后，锁屏密码会保存在 /metadata 上，下次开机自动解密。别人可能拿到这台手机时请关闭。"
 light_mode = "浅色模式"
 dark_mode = "深色模式"
 brightness = "亮度"
@@ -660,6 +667,7 @@ free_of = "可用存储 {free} / 总存储 {total}"
 total_unmounted = "总存储 {total} · data 分区未挂载"
 
 [decrypt]
+kept_stale = "保存的密码已失效，请重新输入"
 data_partition = "解密 data 分区"
 reading_lock = "正在读取锁屏方式"
 decrypted = "data 分区已解密"
@@ -865,6 +873,7 @@ in_about = "设置 > 关于本机"
 in_specs = "设置 > 关于本机 > 全部参数与信息"
 
 [search.keys]
+remember = "jizhumima jzmm mima remember password"
 wlan = "wuxianwangluo wxwl wangluo wl lianwang"
 dual_boot = "shuangxitong sxt qiehuanxitong qhxt duoxitong dxt"
 install = "anzhuang az shuaji sj"

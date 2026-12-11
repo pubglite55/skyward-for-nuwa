@@ -485,6 +485,9 @@ pub enum Effect {
     /// lock, telling what still waits with [`App::data_waiting`] or why it
     /// did not open with [`App::unlock_failed`].
     Unlock { user: u32, code: String },
+    /// Keep what opens the users' own files for the next start, or drop what
+    /// was kept and keep nothing.
+    Remember(bool),
     /// Hand the USB port back from fastboot to adb, bring up what the
     /// recovery runs from the slot's partitions, then show its pages with
     /// [`App::enter_recovery`].
@@ -573,6 +576,10 @@ pub enum Effect {
     /// Turn the WLAN on or off; how it stands comes back with
     /// [`App::set_wlan`].
     Wlan(bool),
+    /// The WLAN is to be brought up as the recovery starts, or no longer.
+    WlanAuto(bool),
+    /// The password joined with is to be kept, or what was kept dropped.
+    WlanKeep(bool),
     ScanWlan,
     JoinWlan { ssid: Vec<u8>, name: String, security: Security, password: Secret },
     LeaveWlan,

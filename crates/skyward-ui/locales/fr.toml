@@ -398,6 +398,10 @@ changed_sent = "Le fichier a changé pendant l’envoi. Renvoyez-le."
 changed_read = "Le fichier a changé pendant la lecture. Choisissez-le à nouveau."
 
 [wlan]
+connect_by_itself = "Se connecter seul"
+connect_by_itself_note = "Active le Wi-Fi au prochain démarrage et se connecte au dernier réseau"
+keep_password = "Conserver le mot de passe"
+keep_password_note = "Conserve le dernier réseau et son mot de passe"
 turn_on_note = "Si cette option est activée, les mises à jour du système et les nouvelles versions de Skyward peuvent être téléchargées en Wi-Fi."
 cant_turn_on = "Impossible d’activer le Wi-Fi\u00A0: {why}"
 turning_on_wlan = "Activation du Wi-Fi"
@@ -616,6 +620,9 @@ both_slots = "La nouvelle version est écrite dans la partition recovery du slot
 reboot_to_use = "Une fois la mise à jour terminée, redémarrez en recovery pour utiliser la nouvelle version."
 
 [settings]
+security = "Sécurité"
+remember = "Mémoriser le verrouillage d'écran"
+remember_note = "Activé, le verrouillage d'écran est conservé dans /metadata, et le prochain démarrage ouvre vos fichiers sans demander. Désactivez-le si quelqu'un d'autre peut prendre le téléphone."
 light_mode = "Mode clair"
 dark_mode = "Mode sombre"
 brightness = "Luminosité"
@@ -670,6 +677,7 @@ free_of = "{free} libres sur {total}"
 total_unmounted = "{total} au total · partition data non montée"
 
 [decrypt]
+kept_stale = "Le mot de passe conservé ne fonctionne plus. Saisissez-le à nouveau."
 data_partition = "Déchiffrer la partition data"
 reading_lock = "Lecture du verrouillage de l’écran"
 decrypted = "La partition data est déchiffrée"
@@ -877,6 +885,7 @@ in_about = "Paramètres > À propos du téléphone"
 in_specs = "Paramètres > À propos du téléphone > Spécifications"
 
 [search.keys]
+remember = "memoriser motdepasse"
 wlan = "reseau internet sansfil connexion"
 dual_boot = "double demarrage second systeme basculer"
 install = "installer installation flasher rom"

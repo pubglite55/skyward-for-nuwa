@@ -392,6 +392,10 @@ changed_sent = "送信中にファイルが変更されました。もう一度�
 changed_read = "読み取り中にファイルが変更されました。もう一度選択してください。"
 
 [wlan]
+connect_by_itself = "自動接続"
+connect_by_itself_note = "次回の起動時に Wi-Fi をオンにし、最後につないだネットワークに接続します"
+keep_password = "パスワードを保存"
+keep_password_note = "最後につないだネットワークとパスワードを保存します"
 turn_on_note = "オンにすると、システムアップデートと Skyward の新しいバージョンを Wi-Fi でダウンロードできます。"
 cant_turn_on = "Wi-Fi をオンにできませんでした：{why}"
 turning_on_wlan = "Wi-Fi をオンにしています"
@@ -606,6 +610,9 @@ both_slots = "新しいバージョンは、次回起動するスロットの re
 reboot_to_use = "アップデート後、リカバリモードへ再起動すると新しいバージョンを使用できます。"
 
 [settings]
+security = "セキュリティ"
+remember = "画面ロックを記憶する"
+remember_note = "オンにすると画面ロックが /metadata に保存され、次回の起動時に確認なしでファイルが開きます。他人がこの端末を手に取る可能性がある場合はオフにしてください。"
 light_mode = "ライトモード"
 dark_mode = "ダークモード"
 brightness = "明るさ"
@@ -660,6 +667,7 @@ free_of = "空き {free} / 合計 {total}"
 total_unmounted = "合計 {total} · data パーティション未マウント"
 
 [decrypt]
+kept_stale = "保存したパスワードは使えなくなりました。もう一度入力してください。"
 data_partition = "data パーティションを復号"
 reading_lock = "画面ロックの種類を読み取り中"
 decrypted = "data パーティションを復号しました"
@@ -865,6 +873,7 @@ in_about = "設定 > デバイス情報"
 in_specs = "設定 > デバイス情報 > すべての仕様"
 
 [search.keys]
+remember = "kioku pasuwado"
 wlan = "waifai nettowaku musen"
 dual_boot = "dyuarubuto duarubuto sekandoshisutemu kirikae"
 install = "insutoru furasshu yaku"

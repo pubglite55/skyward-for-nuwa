@@ -395,6 +395,10 @@ changed_sent = "Dosya gönderilirken değişti. Yeniden gönderin."
 changed_read = "Dosya okunurken değişti. Yeniden seçin."
 
 [wlan]
+connect_by_itself = "Kendiliğinden bağlan"
+connect_by_itself_note = "Bir sonraki açılışta Wi-Fi'yi açar ve en son bağlanan ağa bağlanır"
+keep_password = "Parolayı sakla"
+keep_password_note = "En son bağlanan ağı ve parolasını saklar"
 turn_on_note = "Açıkken sistem güncellemeleri ve Skyward'ın yeni sürümleri Wi-Fi üzerinden indirilebilir."
 cant_turn_on = "Wi-Fi açılamadı: {why}"
 turning_on_wlan = "Wi-Fi açılıyor"
@@ -611,6 +615,9 @@ both_slots = "Yeni sürüm, bir sonraki açılışta kullanılacak slotun recove
 reboot_to_use = "Güncellemeden sonra yeni sürümü kullanmak için kurtarma moduna yeniden başlatın."
 
 [settings]
+security = "Güvenlik"
+remember = "Ekran kilidini hatırla"
+remember_note = "Açıkken ekran kilidi /metadata içinde saklanır, böylece bir sonraki açılış dosyalarınızı sormadan açar. Telefonu başkası alabilirse kapatın."
 light_mode = "Açık mod"
 dark_mode = "Koyu mod"
 brightness = "Parlaklık"
@@ -665,6 +672,7 @@ free_of = "{free} boş, toplam {total}"
 total_unmounted = "Toplam {total} · data bölümü bağlı değil"
 
 [decrypt]
+kept_stale = "Saklanan parola artık çalışmıyor. Yeniden girin."
 data_partition = "data bölümünün şifresini çöz"
 reading_lock = "Ekran kilidi okunuyor"
 decrypted = "data bölümünün şifresi çözüldü"
@@ -871,6 +879,7 @@ in_about = "Ayarlar > Telefon hakkında"
 in_specs = "Ayarlar > Telefon hakkında > Tüm özellikler"
 
 [search.keys]
+remember = "hatirla parola sifre"
 wlan = "kablosuz ag internet"
 dual_boot = "cift onyukleme ikinci sistem"
 install = "yukle kur kurulum flashla"

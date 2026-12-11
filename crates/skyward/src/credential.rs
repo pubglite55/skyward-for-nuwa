@@ -3,9 +3,9 @@
 //! beside the settings, readable by the recovery alone, and dropped as soon
 //! as it stops opening them.
 
-// The pages upstream re-shaped in its 0.5 line do not call this yet: what
-// was kept here is this fork's own, and is wired back into them next.
-#![allow(dead_code)]
+// The pages upstream re-shaped in its 0.5 line have their own switch again:
+// the settings page says whether it is kept, and the decrypt page's work
+// keeps and drops it.
 use crate::settings::with_metadata;
 use anyhow::{Context, Result};
 use std::fs::{self, File};

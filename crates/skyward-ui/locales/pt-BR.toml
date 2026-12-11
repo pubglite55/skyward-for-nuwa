@@ -398,6 +398,10 @@ changed_sent = "O arquivo mudou durante o envio. Envie-o novamente."
 changed_read = "O arquivo mudou durante a leitura. Escolha-o novamente."
 
 [wlan]
+connect_by_itself = "Conectar sozinho"
+connect_by_itself_note = "Liga o Wi-Fi na próxima inicialização e conecta à última rede"
+keep_password = "Guardar a senha"
+keep_password_note = "Guarda a última rede e a senha dela"
 turn_on_note = "Quando ativado, as atualizações do sistema e as novas versões do Skyward podem ser baixadas por Wi-Fi."
 cant_turn_on = "Falha ao ativar o Wi-Fi: {why}"
 turning_on_wlan = "Ativando o Wi-Fi"
@@ -616,6 +620,9 @@ both_slots = "A nova versão vai para a partição recovery do slot que inicia e
 reboot_to_use = "Depois de atualizar, reinicie no recovery para usar a nova versão."
 
 [settings]
+security = "Segurança"
+remember = "Lembrar do bloqueio de tela"
+remember_note = "Quando ativado, o bloqueio de tela é guardado em /metadata, e a próxima inicialização abre seus arquivos sem perguntar. Desative se outra pessoa puder pegar o telefone."
 light_mode = "Modo claro"
 dark_mode = "Modo escuro"
 brightness = "Brilho"
@@ -670,6 +677,7 @@ free_of = "{free} livres de {total}"
 total_unmounted = "{total} no total · partição data não montada"
 
 [decrypt]
+kept_stale = "A senha guardada não funciona mais. Digite-a de novo."
 data_partition = "Descriptografar a partição data"
 reading_lock = "Lendo o bloqueio de tela"
 decrypted = "A partição data está descriptografada"
@@ -877,6 +885,7 @@ in_about = "Configurações > Sobre o telefone"
 in_specs = "Configurações > Sobre o telefone > Todas as especificações"
 
 [search.keys]
+remember = "lembrar senha"
 wlan = "rede internet conexao"
 dual_boot = "segundo sistema trocar"
 install = "instalar flashar pacote"

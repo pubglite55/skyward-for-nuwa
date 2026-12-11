@@ -398,6 +398,10 @@ changed_sent = "El archivo cambió mientras se enviaba. Envíalo de nuevo."
 changed_read = "El archivo cambió mientras se leía. Elígelo de nuevo."
 
 [wlan]
+connect_by_itself = "Conectar solo"
+connect_by_itself_note = "Activa el Wi-Fi en el próximo inicio y se conecta a la última red"
+keep_password = "Guardar la contraseña"
+keep_password_note = "Guarda la última red y su contraseña"
 turn_on_note = "Si está activado, las actualizaciones del sistema y las nuevas versiones de Skyward se pueden descargar por Wi-Fi."
 cant_turn_on = "No se pudo activar el Wi-Fi: {why}"
 turning_on_wlan = "Activando el Wi-Fi"
@@ -616,6 +620,9 @@ both_slots = "La nueva versión se escribe en la partición recovery de la ranur
 reboot_to_use = "Después de actualizar, reinicia en recovery para usar la nueva versión."
 
 [settings]
+security = "Seguridad"
+remember = "Recordar el bloqueo de pantalla"
+remember_note = "Si está activado, el bloqueo de pantalla se guarda en /metadata y el siguiente inicio abre tus archivos sin preguntar. Desactívalo si otra persona puede coger el teléfono."
 light_mode = "Modo claro"
 dark_mode = "Modo oscuro"
 brightness = "Brillo"
@@ -670,6 +677,7 @@ free_of = "{free} libres de {total}"
 total_unmounted = "{total} en total · partición data no montada"
 
 [decrypt]
+kept_stale = "La contraseña guardada ya no funciona. Introdúcela de nuevo."
 data_partition = "Descifrar la partición data"
 reading_lock = "Leyendo el bloqueo de pantalla"
 decrypted = "La partición data está descifrada"
@@ -877,6 +885,7 @@ in_about = "Ajustes > Acerca del teléfono"
 in_specs = "Ajustes > Acerca del teléfono > Especificaciones"
 
 [search.keys]
+remember = "recordar contrasena"
 wlan = "red inalambrica internet conexion"
 dual_boot = "arranque dual segundo sistema"
 install = "instalar flashear paquete imagen"

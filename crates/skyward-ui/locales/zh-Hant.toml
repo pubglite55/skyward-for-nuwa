@@ -392,6 +392,10 @@ changed_sent = "檔案在傳送過程中被修改，請重新傳送。"
 changed_read = "檔案在讀取過程中被修改，請重新選擇。"
 
 [wlan]
+connect_by_itself = "自動連線"
+connect_by_itself_note = "開機時開啟 Wi-Fi，並連線上次的網路"
+keep_password = "記住密碼"
+keep_password_note = "記住上次連線的網路和密碼"
 turn_on_note = "開啟後，可連接 Wi-Fi 下載系統更新和 Skyward 新版本。"
 cant_turn_on = "無法開啟 Wi-Fi：{why}"
 turning_on_wlan = "正在開啟 Wi-Fi"
@@ -606,6 +610,9 @@ both_slots = "新版本將寫入下次啟動所用槽位的 recovery 分割區�
 reboot_to_use = "更新完成後，重新啟動到復原模式即可使用新版本。"
 
 [settings]
+security = "安全性"
+remember = "記住螢幕鎖定密碼"
+remember_note = "開啟後，螢幕鎖定密碼會儲存在 /metadata 上，下次開機自動解密。別人可能拿到這台手機時請關閉。"
 light_mode = "淺色模式"
 dark_mode = "深色模式"
 brightness = "亮度"
@@ -660,6 +667,7 @@ free_of = "可用空間 {free} / 總容量 {total}"
 total_unmounted = "總容量 {total} · data 分割區未掛載"
 
 [decrypt]
+kept_stale = "儲存的密碼已失效，請重新輸入"
 data_partition = "解密 data 分割區"
 reading_lock = "正在讀取螢幕鎖定方式"
 decrypted = "data 分割區已解密"
@@ -865,6 +873,7 @@ in_about = "設定 > 關於手機"
 in_specs = "設定 > 關於手機 > 全部規格與資訊"
 
 [search.keys]
+remember = "jizhumima jzmm mima remember password"
 wlan = "wuxianwangluo wxwl wangluo wl lianwang"
 dual_boot = "shuangxitong sxt qiehuanxitong qhxt duoxitong dxt"
 install = "anzhuang az shuaji sj"
